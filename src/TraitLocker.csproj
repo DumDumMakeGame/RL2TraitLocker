@@ -1,0 +1,93 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>TraitLocker</RootNamespace>
+    <AssemblyName>TraitLocker</AssemblyName>
+    <Product>TraitLocker</Product>
+    <Version>1.0.174</Version>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <!--
+      1.0.174 make picker description gold text bold.
+    -->
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <RepoRoot>$(MSBuildThisFileDirectory)..</RepoRoot>
+    <RL2Dir Condition="'$(RL2Dir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Rogue Legacy 2</RL2Dir>
+    <RL2Managed>$(RL2Dir)\Rogue Legacy 2_Data\Managed</RL2Managed>
+    <BepInExCore Condition="'$(BepInExCore)' == ''">$(RepoRoot)\BepInEx_core</BepInExCore>
+    <GameAsm Condition="Exists('$(RepoRoot)\Assembly-CSharp.dll')">$(RepoRoot)\Assembly-CSharp.dll</GameAsm>
+    <GameAsm Condition="'$(GameAsm)' == ''">$(RL2Managed)\Assembly-CSharp.dll</GameAsm>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="Plugin.cs" />
+    <Compile Include="LoadPerf.cs" />
+    <Compile Include="SaveSlotIdentity.cs" />
+    <Compile Include="TraitShopCatalog.cs" />
+    <Compile Include="TraitLockerSave.cs" />
+    <Compile Include="PlayerCardUiConfig.cs" />
+    <Compile Include="TraitCatalog.cs" />
+    <Compile Include="TraitPickerCatalog.cs" />
+    <Compile Include="IconCatalog.cs" />
+    <Compile Include="SoulShopTraitPicker.cs" />
+    <Compile Include="PickerShellConfig.cs" />
+    <Compile Include="SoulShopBehindSolo.cs" />
+    <Compile Include="SoulShopUiDim.cs" />
+    <Compile Include="Rl2TweenUtil.cs" />
+    <Compile Include="SoulShopMute.cs" />
+    <Compile Include="SoulShopConfirmSteal.cs" />
+    <Compile Include="SoulShopOverlaySession.cs" />
+    <Compile Include="QuietAccess.cs" />
+    <Compile Include="PickerInputNav.cs" />
+    <Compile Include="WindowManagerLookup.cs" />
+    <Compile Include="WindowManagerDummy.cs" />
+    <Compile Include="Patches\SoulShopCatalogPatches.cs" />
+    <Compile Include="Patches\SoulShopUiInjectPatches.cs" />
+    <Compile Include="Patches\SoulShopChoosePatches.cs" />
+    <Compile Include="Patches\SoulShopToggleUtil.cs" />
+    <Compile Include="Patches\SoulShopLockedTitlePatches.cs" />
+    <Compile Include="Patches\SoulShopEntryChromePatches.cs" />
+    <Compile Include="Patches\LineageHeirTraitLockPatches.cs" />
+    <Compile Include="Patches\UiModExperimentsPatches.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="BepInEx">
+      <HintPath>$(BepInExCore)\BepInEx.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="0Harmony">
+      <HintPath>$(BepInExCore)\0Harmony.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Assembly-CSharp">
+      <HintPath>$(GameAsm)</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine">
+      <HintPath>$(RL2Managed)\UnityEngine.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.CoreModule">
+      <HintPath>$(RL2Managed)\UnityEngine.CoreModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.UIModule">
+      <HintPath>$(RL2Managed)\UnityEngine.UIModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.InputLegacyModule">
+      <HintPath>$(RL2Managed)\UnityEngine.InputLegacyModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.UI">
+      <HintPath>$(RL2Managed)\UnityEngine.UI.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Unity.TextMeshPro">
+      <HintPath>$(RL2Managed)\Unity.TextMeshPro.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

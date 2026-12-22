@@ -1,0 +1,8 @@
+﻿/BepInEx_core/
+**/bin/
+**/obj/
+*.user
+.vs/
+*.log
+*.dll
+*.7z
