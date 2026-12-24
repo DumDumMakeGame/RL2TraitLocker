@@ -8,12 +8,9 @@ using UnityEngine;
 namespace TraitLocker
 {
     /// <summary>
-    /// 1.0.90.1 TL-203: stripped window-controller dummy for ActiveWindow exclusivity while
-    /// the independent-Canvas picker is open. Prefer PlayerCardWindowController clone stripped
-    /// of UI; else SoulShop WC stripped. On picker open: SetActiveWindow(dummy) only —
-    /// do NOT call SetInputIsEnabled(false) (that parks all WM UI and kills picker mouse/keys;
-    /// ESC still works via direct Input poll). On close restore prior ActiveWindow.
-    /// Tag [WMDUMMY]. No BaseOmniUI / Blacksmith lifecycle Harmony.
+    /// Stripped window-controller dummy for ActiveWindow exclusivity while the picker is open.
+    /// On open, SetActiveWindow(dummy) only. Do not call SetInputIsEnabled(false).
+    /// On close, restore the prior ActiveWindow. Tag [WMDUMMY].
     /// </summary>
     internal static class WindowManagerDummy
     {
@@ -25,15 +22,12 @@ namespace TraitLocker
         private static object _priorActive;
         private static bool _held;
         private static string _sourceKind = "";
-        private static bool _inputParked;
-        private static bool _priorInputEnabled = true;
 
         // TL-504: Esc close defers ActiveWindow restore until Escape released.
         private static bool _awDeferPending;
         private static string _awDeferReason = "";
         private static int _awDeferUntilFrame = -1;
 
-        public static bool IsHeld => _held;
         public static bool IsActiveWindowDeferPending => _awDeferPending;
         /// <summary>
         /// Ensure dummy exists, capture prior ActiveWindow, try SetActiveWindow / assign.
@@ -66,10 +60,6 @@ namespace TraitLocker
                 string setDetail;
                 bool ok = TrySetActiveWindow(wm, wmType, _dummyCtrl, out setDetail);
                 _held = ok;
-
-                // 1.0.90.1 TL-203: do NOT park global SetInputIsEnabled — AW exclusivity only.
-                _inputParked = false;
-                CaptureInputEnabled(wm, wmType);
 
                 if (!ok)
                     Plugin.Log?.LogWarning($"{LogTag} open FAIL reason={reason} set={setDetail}");
@@ -238,7 +228,6 @@ namespace TraitLocker
                     Plugin.Log?.LogWarning($"{LogTag} close FAIL reason={reason} wm=null");
                     _held = false;
                     _priorActive = null;
-                    _inputParked = false;
                     return;
                 }
 
@@ -247,10 +236,6 @@ namespace TraitLocker
                 // Prefer live Soul Shop over stashed prior (may be stale after Esc).
                 if (_held || _priorActive != null)
                     ok = TrySetActiveWindow(wm, wmType, _priorActive as Component, out setDetail);
-
-                string inputDetail = "skipped=noPark";
-                if (_inputParked)
-                    TrySetInputIsEnabled(wm, wmType, _priorInputEnabled, out inputDetail);
 
                 if (!ok)
                     Plugin.Log?.LogWarning($"{LogTag} close FAIL reason={reason} set={setDetail}");
@@ -265,8 +250,6 @@ namespace TraitLocker
             {
                 _held = false;
                 _priorActive = null;
-                _inputParked = false;
-                _priorInputEnabled = true;
             }
         }
 
@@ -286,75 +269,10 @@ namespace TraitLocker
             _priorActive = null;
             _held = false;
             _sourceKind = "";
-            _inputParked = false;
-            _priorInputEnabled = true;
             ClearActiveWindowDefer();
         }
 
-        private static void CaptureInputEnabled(Component wm, Type wmType)
-        {
-            try
-            {
-                MethodInfo get = QuietAccess.DeclaredMethod(wmType, "GetInputIsEnabled")
-                    ?? QuietAccess.Method(wmType, "GetInputIsEnabled");
-                if (get != null && get.GetParameters().Length == 0)
-                {
-                    object v = get.Invoke(wm, null);
-                    if (v is bool b)
-                        _priorInputEnabled = b;
-                }
-            }
-            catch
-            {
-                // keep default prior
-            }
-        }
 
-        /// <summary>
-        /// Best-guess SetInputIsEnabled(bool). Captures prior via GetInputIsEnabled when present.
-        /// Kept for close restore of any legacy park; 1.0.90.1 open path does not call this.
-        /// </summary>
-        private static bool TrySetInputIsEnabled(
-            Component wm, Type wmType, bool enabled, out string detail)
-        {
-            detail = "";
-            if (wm == null || wmType == null)
-            {
-                detail = "wm=null";
-                return false;
-            }
-
-            CaptureInputEnabled(wm, wmType);
-
-            MethodInfo set = AccessTools.DeclaredMethod(wmType, "SetInputIsEnabled")
-                ?? AccessTools.Method(wmType, "SetInputIsEnabled");
-            if (set == null)
-            {
-                detail = "SetInputIsEnabled=missing";
-                return false;
-            }
-
-            ParameterInfo[] ps = set.GetParameters();
-            if (ps.Length != 1 || ps[0].ParameterType != typeof(bool))
-            {
-                detail = "SetInputIsEnabled arity/type mismatch";
-                return false;
-            }
-
-            try
-            {
-                set.Invoke(wm, new object[] { enabled });
-                detail = "SetInputIsEnabled=" + (enabled ? "1" : "0")
-                    + " prior=" + (_priorInputEnabled ? "1" : "0");
-                return true;
-            }
-            catch (Exception ex)
-            {
-                Exception root = ex.GetBaseException() ?? ex;
-                detail = "err:" + root.GetType().Name + ":" + root.Message;
-                return false;
-            }
-        }
 
         public static bool EnsureDummy(out string detail)
         {
@@ -641,17 +559,5 @@ namespace TraitLocker
             }
         }
 
-        private static string FormatCtrl(object v)
-        {
-            if (v == null)
-                return "null";
-            if (v is UnityEngine.Object uo)
-            {
-                if (uo.Equals(null))
-                    return "null";
-                return uo.GetType().Name + ":" + (uo.name ?? "?");
-            }
-            return v.GetType().Name;
-        }
     }
 }

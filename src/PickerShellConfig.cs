@@ -6,14 +6,9 @@ using UnityEngine.UI;
 namespace TraitLocker
 {
     /// <summary>
-    /// 1.0.96 (TL-239 on 1.0.95): BepInEx knobs for the independent-Canvas picker host.
-    /// Apply once at preload finalize / sync open; no live cfg reload (1.0.151).
-    /// ScrollRect: NEVER set size/pos/stretch-fill/SizeKnobs (srSizePos=0). Graphic always-on
-    /// + RectMask2D always-on + Graphic alpha locked 1 (TL-562). TL-239: Viewport
-    /// completely untouched (no pos/size knobs, no apply/deStretch). TL-230 Content stretch-fill;
-    /// nested list pos locked (500,-25), scale 1; TL-224 host knobs off; TL-222 noLiveSave.
-    /// Picker canvases overrideSorting false; sortingOrder hardcoded 5000 (TL-558).
-    /// Tag [PICKERSHELL].
+    /// Independent-Canvas picker host layout. Apply once at preload finalize / sync open.
+    /// Never size or position the ScrollRect. Viewport stays untouched. Content stretch-fills.
+    /// Nested list position is locked at (500,-25). Tag [PICKERSHELL].
     /// </summary>
     internal static class PickerShellConfig
     {
@@ -32,23 +27,11 @@ namespace TraitLocker
         private const float NestedOffsetY = -25f;
         private const float ScrollRectGfxAlpha = 1f;
 
-        private static int _generation = 1;
-
         private static GameObject _baselineHost;
-        private static Vector2 _baselineAnchoredPos;
-        private static Vector2 _baselineSizeDelta;
         private static bool _haveBaseline;
 
         private static readonly Dictionary<int, Vector2> _nodeBaselinePos =
             new Dictionary<int, Vector2>();
-
-        public static int Generation => _generation;
-
-        /// <summary>TL-461: hardcoded Soul Buy dark PICK text (0.2/0.2/0.2/1). No cfg.</summary>
-        public static Color GetPickTextColor()
-        {
-            return HardcodedPickTextColor;
-        }
 
         public static void ResetBaseline()
         {
@@ -104,8 +87,6 @@ namespace TraitLocker
             }
 
             _baselineHost = host;
-            _baselineAnchoredPos = rt.anchoredPosition;
-            _baselineSizeDelta = rt.sizeDelta;
             _haveBaseline = true;
             _nodeBaselinePos.Clear();
         }
@@ -336,17 +317,7 @@ namespace TraitLocker
 
         private static Transform FindNamed(Transform root, string name)
         {
-            if (root == null || string.IsNullOrEmpty(name))
-                return null;
-            if (string.Equals(root.name, name, StringComparison.Ordinal))
-                return root;
-            Transform[] all = root.GetComponentsInChildren<Transform>(true);
-            for (int i = 0; i < all.Length; i++)
-            {
-                if (all[i] != null && string.Equals(all[i].name, name, StringComparison.Ordinal))
-                    return all[i];
-            }
-            return null;
+            return UnityUiUtil.FindNamed(root, name);
         }
 
         private static Transform FindScrollRectNode(Transform root)
@@ -366,20 +337,6 @@ namespace TraitLocker
             return FindNamed(root, "ScrollRect");
         }
 
-        private static Transform FindViewportNode(Transform root, Transform scroll)
-        {
-            if (scroll != null)
-            {
-                var sr = scroll.GetComponent<ScrollRect>();
-                if (sr != null && sr.viewport != null)
-                    return sr.viewport;
-                Transform child = scroll.Find("Viewport");
-                if (child != null)
-                    return child;
-            }
-
-            return FindNamed(root, "Viewport");
-        }
 
         private static Transform FindContentNode(Transform root, Transform scroll)
         {

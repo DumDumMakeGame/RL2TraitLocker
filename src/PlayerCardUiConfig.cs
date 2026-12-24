@@ -21,12 +21,6 @@ namespace TraitLocker
         /// <summary>Product hardcode: PICK inset from row right edge in px (1.0.76; approved 28).</summary>
         public const float HardcodedPickRightInset = 28f;
 
-        /// <summary>Product hardcode: vertically center Icon root (1.0.77; locked on).</summary>
-        public const bool HardcodedCenterIcon = true;
-
-        /// <summary>Product hardcode: vertically mid-center title+desc block (1.0.77; locked mid-on).</summary>
-        public const bool HardcodedCenterTitleDesc = true;
-
         /// <summary>Product hardcode: EmptyLE preferredHeight above the Division Line (1.0.78; locked 10).</summary>
         public const float HardcodedPreLinePad = 10f;
 
@@ -43,14 +37,6 @@ namespace TraitLocker
         public static float PostLinePad => HardcodedPostLinePad;
         public static float TextRightMargin => HardcodedTextRightMargin;
         public static float TextLeftInset => HardcodedTextLeftInset;
-        public static bool CenterIcon => HardcodedCenterIcon;
-        public static bool CenterTitleDesc => HardcodedCenterTitleDesc;
-
-        /// <summary>
-        /// Static generation (always 1). Kept so ApplyPlayerCardLayout skip predicate
-        /// that syncs against gen still works; values never change at runtime.
-        /// </summary>
-        public static int ConfigGeneration => 1;
 
         private static PlayerCardLifecycleRunner _ddolRunner;
 
@@ -63,7 +49,6 @@ namespace TraitLocker
         {
             try
             {
-                // TL-628: leftover hardcoded PlayerCard config dump removed.
                 // Start DDOL runner early so PICK tpl warm can retry before first PlayerCard
                 // (only warms when WindowManager + Buy are findable — not Town alone).
                 EnsureLifecycleRunner(null);
@@ -110,10 +95,6 @@ namespace TraitLocker
             }
         }
 
-        public static void Shutdown()
-        {
-            // No watcher / file handles to dispose.
-        }
     }
 
     /// <summary>

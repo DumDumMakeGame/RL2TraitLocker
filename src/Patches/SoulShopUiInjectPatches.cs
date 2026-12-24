@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
 using UnityEngine;
@@ -93,7 +94,7 @@ namespace TraitLocker.Patches
             for (int i = 0; i < existing.Length; i++)
             {
                 if (existing[i] != null && TraitShopCatalog.IsCustomEntry(existing[i]))
-                    SoulShopEntryChromeUtil.ApplyChrome(existing[i], "CreateEntries");
+                    SoulShopEntryChromeUtil.ApplyChrome(existing[i], "CreateEntries", false);
             }
         }
 
@@ -257,30 +258,49 @@ namespace TraitLocker.Patches
             }
         }
 
+        private static readonly Dictionary<Type, PropertyInfo> SoulShopTypeProps =
+            new Dictionary<Type, PropertyInfo>();
+        private static readonly Dictionary<Type, FieldInfo> SoulShopTypeFields =
+            new Dictionary<Type, FieldInfo>();
+        private static readonly Dictionary<Type, PropertyInfo> ParentEntryProps =
+            new Dictionary<Type, PropertyInfo>();
+        private static readonly Dictionary<Type, FieldInfo> ParentEntryFields =
+            new Dictionary<Type, FieldInfo>();
+
         private static bool TrySetSoulShopType(object target, SoulShopType shopType)
         {
             Type type = target.GetType();
             bool wrote = false;
 
-            PropertyInfo prop = type.GetProperty("SoulShopType",
-                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            PropertyInfo prop;
+            if (!SoulShopTypeProps.TryGetValue(type, out prop))
+            {
+                prop = type.GetProperty("SoulShopType",
+                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                SoulShopTypeProps[type] = prop;
+            }
             if (prop != null && prop.PropertyType == typeof(SoulShopType) && prop.CanWrite)
             {
                 prop.SetValue(target, shopType, null);
                 wrote = true;
             }
 
-            FieldInfo field = null;
-            Type walk = type;
-            while (walk != null && walk != typeof(object) && field == null)
+            FieldInfo field;
+            if (!SoulShopTypeFields.TryGetValue(type, out field))
             {
-                field = walk.GetField("m_soulShopType",
-                        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
-                    ?? walk.GetField("SoulShopType",
-                        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
-                    ?? walk.GetField("<SoulShopType>k__BackingField",
-                        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
-                walk = walk.BaseType;
+                Type walk = type;
+                field = null;
+                while (walk != null && walk != typeof(object) && field == null)
+                {
+                    field = walk.GetField("m_soulShopType",
+                            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
+                        ?? walk.GetField("SoulShopType",
+                            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
+                        ?? walk.GetField("<SoulShopType>k__BackingField",
+                            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+                    walk = walk.BaseType;
+                }
+                SoulShopTypeFields[type] = field;
             }
 
             if (field != null && field.FieldType == typeof(SoulShopType))
@@ -295,25 +315,35 @@ namespace TraitLocker.Patches
         private static bool TrySetParentEntry(object target, SoulShopOmniUIEntry entry)
         {
             Type type = target.GetType();
-            PropertyInfo prop = type.GetProperty("ParentEntry",
-                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            PropertyInfo prop;
+            if (!ParentEntryProps.TryGetValue(type, out prop))
+            {
+                prop = type.GetProperty("ParentEntry",
+                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                ParentEntryProps[type] = prop;
+            }
             if (prop != null && prop.CanWrite && prop.PropertyType.IsInstanceOfType(entry))
             {
                 prop.SetValue(target, entry, null);
                 return true;
             }
 
-            FieldInfo field = null;
-            Type walk = type;
-            while (walk != null && walk != typeof(object) && field == null)
+            FieldInfo field;
+            if (!ParentEntryFields.TryGetValue(type, out field))
             {
-                field = walk.GetField("m_parentEntry",
-                        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
-                    ?? walk.GetField("ParentEntry",
-                        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
-                    ?? walk.GetField("<ParentEntry>k__BackingField",
-                        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
-                walk = walk.BaseType;
+                Type walk = type;
+                field = null;
+                while (walk != null && walk != typeof(object) && field == null)
+                {
+                    field = walk.GetField("m_parentEntry",
+                            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
+                        ?? walk.GetField("ParentEntry",
+                            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
+                        ?? walk.GetField("<ParentEntry>k__BackingField",
+                            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+                    walk = walk.BaseType;
+                }
+                ParentEntryFields[type] = field;
             }
 
             if (field != null && field.FieldType.IsInstanceOfType(entry))

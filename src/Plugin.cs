@@ -10,14 +10,14 @@ using TraitLocker.Patches;
 namespace TraitLocker
 {
     /// <summary>
-    /// TraitLocker 1.0.174 — picker description gold text is bold.
+    /// TraitLocker 1.0.176 — custom Soul Shop trait slots and independent-Canvas trait picker.
     /// </summary>
     [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
     public class Plugin : BaseUnityPlugin
     {
         public const string PluginGuid = "com.traitlocker.rl2";
         public const string PluginName = "TraitLocker";
-        public const string PluginVersion = "1.0.174";
+        public const string PluginVersion = "1.0.176";
         public const string ConfigFileName = "RL2TraitLocker.cfg";
 
         internal static ManualLogSource Log;
@@ -111,10 +111,9 @@ namespace TraitLocker
                 }
 
                 Log.LogMessage(
-                    $"{PluginName} {PluginVersion} Harmony patched. picker1174=1. " +
+                    $"{PluginName} {PluginVersion} Harmony patched. picker1176=1. " +
                     $"productTypes={productPatched} uiMod={uiModPatched} picker={pickerPatched} " +
-                    $"blur={blurPatched} steal={stealPatched} pickInput={pickInputPatched}. " +
-                    "Make picker description gold text bold.");
+                    $"blur={blurPatched} steal={stealPatched} pickInput={pickInputPatched}.");
             }
             catch (Exception ex)
             {

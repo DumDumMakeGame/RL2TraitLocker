@@ -144,7 +144,7 @@ namespace TraitLocker
         /// </summary>
         public static IReadOnlyList<TraitPickerOption> GetPickerOptions()
         {
-            EnsureBuilt(forceRebuildIfEmptyTraits: true);
+            EnsureBuilt();
             return _options;
         }
 
@@ -162,7 +162,7 @@ namespace TraitLocker
                     _options = null;
                 }
 
-                EnsureBuilt(forceRebuildIfEmptyTraits: true);
+                EnsureBuilt();
             }
             catch (Exception ex)
             {
@@ -175,13 +175,13 @@ namespace TraitLocker
             _options = null;
         }
 
-        private static void EnsureBuilt(bool forceRebuildIfEmptyTraits)
+        private static void EnsureBuilt()
         {
             IReadOnlyList<TraitType> traits = TraitCatalog.GetSelectableTraits();
             int traitCount = traits != null ? traits.Count : 0;
             int existingConcrete = CountTraitOptions(_options);
 
-            if (_options != null && existingConcrete == traitCount && (traitCount > 0 || !forceRebuildIfEmptyTraits))
+            if (_options != null && existingConcrete == traitCount && traitCount > 0)
                 return;
 
             // TL-147 / 1.0.88: None then Random, ahead of spawnable traits.

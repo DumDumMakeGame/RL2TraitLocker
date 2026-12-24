@@ -57,6 +57,22 @@ namespace TraitLocker
             return ToTwoLineListTitle(GetDisplayTitle(slot));
         }
 
+        public const string TraitOneLockedListTitle = "Buy preferential treatment to unlock.";
+        public const string TraitTwoLockedListTitle = "Buy existential appeasement to unlock.";
+
+        /// <summary>
+        /// List title while the matching gate upgrade is unowned.
+        /// Unlocked rows keep GetListTitleOverride.
+        /// </summary>
+        public static string GetLockedListTitle(TraitSlot slot)
+        {
+            if (slot == TraitSlot.One)
+                return TraitOneLockedListTitle;
+            if (slot == TraitSlot.Two)
+                return TraitTwoLockedListTitle;
+            return string.Empty;
+        }
+
         public const string SharedFlavor = "You always had a favorite (trait).";
         public const string SharedDescription =
             "Lock the right-most hero during Character Select to always have a specific Trait.";

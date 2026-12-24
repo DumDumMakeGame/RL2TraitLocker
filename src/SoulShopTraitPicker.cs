@@ -8,9 +8,7 @@ using UnityEngine.UI;
 namespace TraitLocker
 {
     /// <summary>
-    /// 1.0.126.1: TL-457 reopen during close anim finishes the old close synchronously.
-    /// 1.0.121.1: TL-409/410 dim + fade/drop on TweenManager (keep TL-398…406/390…).
-    /// No BaseOmniUI lifecycle. No force-select.
+    /// Independent-Canvas trait picker host. No BaseOmniUI lifecycle. No force-select.
     /// </summary>
     internal static class SoulShopTraitPicker
     {
@@ -23,9 +21,6 @@ namespace TraitLocker
         // TL-410: TweenManager ids for picker fade (CanvasGroup.alpha) + drop (RT pos).
         private const string PickerFadeTweenId = "TL_PickerFade";
         private const string PickerDropTweenId = "TL_PickerDrop";
-
-        // TL-189: Town preload / frame-spread / keep-host (TL-212 restored).
-        private const bool PreloadEnabled = true;
 
         private enum PreloadPhase
         {
@@ -55,8 +50,6 @@ namespace TraitLocker
         private static bool _cacheReady;
         private static bool _rush;
         private static TraitSlot _pendingShowSlot = TraitSlot.None;
-        private static string _preloadTownHint = "";
-
         // TL-402/410: fade α0→1 + drop from config offset via TweenManager; sync dim duration.
         private static OpenCloseAnimKind _animKind = OpenCloseAnimKind.None;
         private static float _animStart;
@@ -91,8 +84,6 @@ namespace TraitLocker
 
         /// <summary>TL-402: true while reverse fade/drop runs (host still alive).</summary>
         public static bool IsClosing => _closeAnimRunning;
-
-        public static TraitSlot ActiveSlot => _activeSlot;
 
         /// <summary>TL-282: live picker host GO while open (null if closed / destroyed).</summary>
         public static GameObject TryGetActiveHost()
@@ -240,7 +231,6 @@ namespace TraitLocker
                 Plugin.Log?.LogWarning($"{LogTag} Install FAIL {ex.Message}");
             }
 
-            // TL-628: leftover install count boot log removed. Harmony line keeps picker=.
             return n;
         }
 
@@ -277,9 +267,7 @@ namespace TraitLocker
 
             if (town)
             {
-                _preloadTownHint = n;
-                if (PreloadEnabled)
-                    StartPreload("town." + n);
+                StartPreload("town." + n);
             }
             else
             {
@@ -328,7 +316,7 @@ namespace TraitLocker
         {
             try
             {
-                Patches.UiModExperiments.AbortChunkedPickerRebuild(destroyTemplates: true);
+                Patches.UiModExperiments.AbortChunkedPickerRebuild();
             }
             catch { /* ignore */ }
 
@@ -417,7 +405,7 @@ namespace TraitLocker
                 }
             }
             _pendingShowSlot = shopType;
-            if (PreloadEnabled && IsCacheReady)
+            if (IsCacheReady)
             {
                 string detail;
                 OpenMustRemeasureBounds = false;
@@ -427,7 +415,6 @@ namespace TraitLocker
                 }
             }
 
-            if (PreloadEnabled)
             {
                 if (_phase == PreloadPhase.Idle || _phase == PreloadPhase.Ready)
                     StartPreload("select." + (int)shopType);
@@ -492,9 +479,6 @@ namespace TraitLocker
                 PickerInputNav.TickVerticalCycle();
                 // TL-404: TweenManager gate (SmoothStep path retired).
                 PickerInputNav.TickScrollEase();
-                // TL-481 TickWheelScrollbarThumbSync deleted (1.0.131 / TL-491).
-
-                // TL-339/350: pin shop ScrollRect + soft entryIdx freeze.
                 SoulShopConfirmSteal.TickFreezeShopScroll();
                 // TL-439: clear OnDeselect hold after post-close UpdateState settle frames.
                 // TL-500: TickPostCloseEscSwallow runs inside TickHoldSettle.
@@ -506,7 +490,7 @@ namespace TraitLocker
                 // Input optional
             }
 
-            if (PreloadEnabled && _phase != PreloadPhase.Idle && _phase != PreloadPhase.Ready)
+            if (_phase != PreloadPhase.Idle && _phase != PreloadPhase.Ready)
             {
                 int budget = _rush ? RushRowsPerTick : RowsPerTick;
                 AdvancePreload(budget);
@@ -649,9 +633,7 @@ namespace TraitLocker
                 return;
             }
 
-            string tickDetail;
-            bool more = Patches.UiModExperiments.TickChunkedPickerRebuild(
-                budgetRows, out tickDetail);
+            bool more = Patches.UiModExperiments.TickChunkedPickerRebuild(budgetRows);
             if (more)
                 return;
 
@@ -662,16 +644,15 @@ namespace TraitLocker
         private static void AdvanceFinalize()
         {
             // 1.0.90 TL-188: 1 SplitRow layout per frame (rush burns more).
-            string finDetail;
+            bool finished;
             bool more = Patches.UiModExperiments.TickChunkedPickerFinalize(
-                _rush ? RushRowsPerTick : 1, out finDetail);
+                _rush ? RushRowsPerTick : 1, out finished);
             if (more)
                 return;
 
-            if (string.IsNullOrEmpty(finDetail)
-                || !finDetail.StartsWith("chunkFinish", StringComparison.Ordinal))
+            if (!finished)
             {
-                AbortPreload("chunkFinishFail " + finDetail, destroyHost: true);
+                AbortPreload("chunkFinishFail", destroyHost: true);
                 return;
             }
 
@@ -964,19 +945,6 @@ namespace TraitLocker
                 StretchFull(nested.transform);
                 StripForeignWindowControllers(nested);
 
-                // TL-209: LeftPage deactivate safety net removed (do not delete — commented).
-                // If whole PlayerCard was cloned, hide LeftPage noise.
-                // Transform[] kids = nested.GetComponentsInChildren<Transform>(true);
-                // for (int i = 0; i < kids.Length; i++)
-                // {
-                //     Transform t = kids[i];
-                //     if (t == null || t.gameObject == null)
-                //         continue;
-                //     string n = t.name ?? "";
-                //     if (n.IndexOf("LeftPage", StringComparison.OrdinalIgnoreCase) >= 0)
-                //         t.gameObject.SetActive(false);
-                // }
-
                 detail =
                     $"canvasMode={canvas.renderMode} sort={canvas.sortingOrder} " +
                     $"size=({w:0.#}x{h:0.#}) list={BuildPath(listSrc)} " +
@@ -1045,8 +1013,7 @@ namespace TraitLocker
 
             try
             {
-                if (PreloadEnabled
-                    && _cacheReady
+                if (_cacheReady
                     && _cachedHost != null
                     && !_cachedHost.Equals(null))
                 {
@@ -1074,11 +1041,11 @@ namespace TraitLocker
             {
                 _host = null;
                 _activeSlot = TraitSlot.None;
-                if (!PreloadEnabled || !IsCacheReady)
+                if (!IsCacheReady)
                     _cacheReady = false;
                 try
                 {
-                    if (!PreloadEnabled || !IsCacheReady)
+                    if (!IsCacheReady)
                         PickerShellConfig.ResetBaseline();
                 }
                 catch { /* ignore */ }
@@ -1482,15 +1449,7 @@ namespace TraitLocker
             return false;
         }
 
-        public static void RememberPlayerCardSource(Transform anyUnderCard)
-        {
-            _ = anyUnderCard;
-        }
 
-        public static void TryCacheSource(string reason)
-        {
-            _ = reason;
-        }
 
         private static void DestroyCachedHost()
         {
@@ -2063,12 +2022,6 @@ namespace TraitLocker
                     if (t == null || t.gameObject == null)
                         continue;
                     string n = t.name ?? "";
-                    // TL-209: LeftPage deactivate safety net removed (do not delete — commented).
-                    // if (n.IndexOf("LeftPage", StringComparison.OrdinalIgnoreCase) >= 0)
-                    // {
-                    //     t.gameObject.SetActive(false);
-                    //     continue;
-                    // }
                     if (n.IndexOf("WindowCanvas", StringComparison.OrdinalIgnoreCase) >= 0
                         || n.IndexOf("Menu", StringComparison.OrdinalIgnoreCase) >= 0
                         || n.IndexOf("ScrollView", StringComparison.OrdinalIgnoreCase) >= 0
@@ -2141,6 +2094,14 @@ namespace TraitLocker
             return false;
         }
 
+        private static bool PickerChromeNameOnly(string reason)
+        {
+            if (SoulShopConfirmSteal.IsHoldSettlePending)
+                return true;
+            return string.Equals(reason, "pick", StringComparison.Ordinal)
+                || string.Equals(reason, "esc", StringComparison.Ordinal);
+        }
+
         private static void RefreshSoulShopChrome(TraitSlot slot, string reason)
         {
             if (slot == TraitSlot.None)
@@ -2150,7 +2111,8 @@ namespace TraitLocker
                 SoulShopOmniUIEntry stashed = TryGetLiveSelectShopEntry(slot);
                 if (stashed != null)
                 {
-                    Patches.SoulShopEntryChromeUtil.ApplyChrome(stashed, "picker." + reason);
+                    Patches.SoulShopEntryChromeUtil.ApplyChrome(
+                        stashed, "picker." + reason, PickerChromeNameOnly(reason));
                     return;
                 }
 
@@ -2168,7 +2130,8 @@ namespace TraitLocker
                         continue;
                     if (!e.gameObject.activeInHierarchy)
                         continue;
-                    Patches.SoulShopEntryChromeUtil.ApplyChrome(e, "picker." + reason);
+                    Patches.SoulShopEntryChromeUtil.ApplyChrome(
+                        e, "picker." + reason, PickerChromeNameOnly(reason));
                 }
             }
             catch (Exception ex)

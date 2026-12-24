@@ -20,14 +20,9 @@ namespace TraitLocker
         private static bool _muted;
         private static CanvasGroup _cg;
         private static bool _hadCg;
-        private static bool _stashInteractable = true;
-        private static bool _stashBlocks = true;
         private static bool _addedCg;
         private static GraphicRaycaster _raycaster;
-        private static bool _stashRaycasterEnabled = true;
         private static bool _stashedRaycaster;
-
-        public static bool IsMuted => _muted;
 
         /// <summary>
         /// TL-504/506: idempotent force-enable of Soul Shop WindowCanvas input (ignore latch).
@@ -118,15 +113,12 @@ namespace TraitLocker
                     _cg = cg;
                     _hadCg = !added;
                     _addedCg = added;
-                    _stashInteractable = cg.interactable;
-                    _stashBlocks = cg.blocksRaycasts;
 
                     GraphicRaycaster gr = wc.GetComponent<GraphicRaycaster>();
                     if (gr == null)
                         gr = wc.GetComponentInChildren<GraphicRaycaster>(true);
                     _raycaster = gr;
                     _stashedRaycaster = gr != null;
-                    _stashRaycasterEnabled = gr != null && gr.enabled;
 
                 }
                 else
@@ -223,17 +215,7 @@ namespace TraitLocker
 
         private static Transform FindNamed(Transform root, string name)
         {
-            if (root == null || string.IsNullOrEmpty(name))
-                return null;
-            if (string.Equals(root.name, name, StringComparison.Ordinal))
-                return root;
-            Transform[] all = root.GetComponentsInChildren<Transform>(true);
-            for (int i = 0; i < all.Length; i++)
-            {
-                if (all[i] != null && string.Equals(all[i].name, name, StringComparison.Ordinal))
-                    return all[i];
-            }
-            return null;
+            return UnityUiUtil.FindNamed(root, name);
         }
 
     }

@@ -20,8 +20,6 @@ namespace TraitLocker.Patches
     internal static class UiModExperiments
     {
         public const string LogTag = "[UIMOD]";
-        public const string ScrollLogTag = "[SCROLL]";
-        public const string TraitPrefabLogTag = "[TRAITPREFAB]";
         public const string PlayerCardLogTag = "[PLAYERCARD]";
         public const string DupPrefix = "TL_Dup_";
         public const string TraitClonePrefix = "TL_TraitClone_";
@@ -33,42 +31,21 @@ namespace TraitLocker.Patches
         public const string BottomSpacerName = "TL_Gap_Bottom_Cat20";
         public const string SplitRowPrefix = "TL_SplitRow_";
         public const string PickCellName = "TL_PickCell";
-        /// <summary>1.0.83: always full selectable list (cap branch removed).</summary>
-        public const int TraitCloneTargetCount = 0;
-        /// <summary>Legacy alias.</summary>
-        public const int NovelTraitCloneCount = TraitCloneTargetCount;
-        /// <summary>1.0.54 A′ / 1.0.62 Cat5+ApDual: CategoryClean pad height.</summary>
-        private const float CategoryGapHeightAp = 5f;
-        /// <summary>1.0.54 top-of-list CategoryClean (approved C/B height).</summary>
         private const float TopCategoryGapHeight = 20f;
-        /// <summary>1.0.62 Empty5 stripe + legacy D′ pad.</summary>
-        private const float EmptyPadHeightDp = 5f;
-        /// <summary>1.0.62 Empty12 stripe — larger EmptyLE pad above/below line.</summary>
-        private const float EmptyPadHeightLarge = 12f;
-        private const float PadSm = 8f; // legacy
-        private const float PadMd = 12f;
-        /// <summary>1.0.53 Division Line LE preferredHeight.</summary>
         private const float Native53LineHeight = 3f;
         private const float PickCellMinWidth = 72f;
         private const float PickCellPrefWidth = 96f;
-        /// <summary>1.0.76: legacy alias — use <see cref="PlayerCardUiConfig.HardcodedPickRightInset"/> (28).</summary>
-        private const float PickRightInset = 28f;
-        /// <summary>1.0.71: fallback margin when TextWidth &lt;= 0 (live-tunable via PlayerCardUiConfig.TextRightMargin).</summary>
-        private const float TextLeftMargin = 150f;
         /// <summary>1.0.68 hardcoded Empty5 Division Line tint (parchment taupe).</summary>
         private static readonly Color ProductDividerColor = new Color(0.57f, 0.48f, 0.37f, 0.85f);
-        // 1.0.128.2 TL-477: dropped unused barThumb/overlay/animSample fields (CS0169/CS0414).
         private static bool _soulTextColorsCached;
         // 1.0.80: Soul Buy/SELECT keeps dark TMP on the tan OmniUI_BuyButton plate (sprite swap
         // only). Cream (0.96,0.94,0.90) was a false "light unsel" fallback that reads as white.
-        private static readonly Color SoulPickTextFallback = new Color(0.2f, 0.2f, 0.2f, 1f);
+        private static readonly Color SoulPickTextFallback = PickerShellConfig.HardcodedPickTextColor;
         private static Color _cachedSoulUnselTxt = SoulPickTextFallback;
         private static Color _cachedSoulSelTxt = SoulPickTextFallback;
         private static Color _cachedSoulUnselImg = Color.white;
         private static string _cachedSoulTextMechanism = "fallback";
-        private static string _cachedSoulTextPath = "";
-        private static int _appliedConfigGen = -1;
-        /// <summary>1.0.82: PlayerCard container instance that already has a built trait list + ApplyLive.</summary>
+        /// <summary>PlayerCard container instance that already has a built trait list.</summary>
         private static int _listBuiltContainerId = -1;
         /// <summary>1.0.150 O2: bumps whenever the picker trait list is rebuilt.</summary>
         public static int ListBuildGeneration { get; private set; }
@@ -161,10 +138,7 @@ namespace TraitLocker.Patches
         private static GameObject _chunkDivTpl;
         private static GameObject _chunkCatTpl;
         private static List<TraitPickerOption> _chunkPicks;
-        private static HashSet<string> _chunkShownNames;
         private static int _chunkIndex;
-        private static int _chunkClones;
-        private static int _chunkGaps;
         // 1.0.90 TL-188: Finalize layout spread across frames (1 SplitRow per tick default).
         private static bool _chunkFinalizeBegun;
         private static int _chunkFinalizeIndex;
@@ -173,17 +147,9 @@ namespace TraitLocker.Patches
         private static bool _nativeLineColorCached;
         private static Color _nativeLineTemplateColor = Color.white;
         private static Sprite _nativeLineTemplateSprite;
-        /// <summary>Legacy synthetic height (unused on Native53Exact product path).</summary>
-        private const float VisibleLineHeight = 5f;
         /// <summary>Native Division Line sizeDelta.x fallback when parent width unknown.</summary>
         private const float NativeDivisionLineWidth = 795f;
-        /// <summary>Legacy dark stroke (unused — 1.0.64 forbids recolor/_ruleImg).</summary>
-        private static readonly Color StrongLineColor = new Color(0.28f, 0.20f, 0.14f, 0.95f);
-        private static readonly Color ProbeDarkLineColor = new Color(0.06f, 0.05f, 0.04f, 0.98f);
-        /// <summary>1.0.56 showed P3 no width delta — leave off; cell-owns-width hygiene stays in BuildPick.</summary>
-        private const bool EnableP3OnRow0 = false;
 
-        private static readonly System.Random Rng = new System.Random();
         private static bool _catalogWarmed;
         private static bool _suppressPlayerCardPostfix;
         // 1.0.89.9 TL-199: removed unused _lastPlayerCardDupContainerId / RootId /
@@ -226,7 +192,6 @@ namespace TraitLocker.Patches
                 "UpdateCard",
                 nameof(PlayerCardUpdateCardPostfix));
 
-            // TL-628: leftover Install complete boot log removed. Harmony line keeps uiMod=.
             return n;
         }
 
@@ -309,7 +274,7 @@ namespace TraitLocker.Patches
 
         /// <summary>
         /// 1.0.89.4: begin chunked picker rebuild (strip + templates + top spacer).
-        /// Call <see cref="TickChunkedPickerRebuild"/> then <see cref="FinishChunkedPickerRebuild"/>.
+        /// Call <see cref="TickChunkedPickerRebuild"/> then <see cref="TickChunkedPickerFinalize"/>.
         /// </summary>
         public static bool BeginChunkedPickerRebuild(
             Transform pickerRoot,
@@ -317,7 +282,7 @@ namespace TraitLocker.Patches
             out string detail)
         {
             detail = "";
-            AbortChunkedPickerRebuild(destroyTemplates: true);
+            AbortChunkedPickerRebuild();
             if (pickerRoot == null)
             {
                 detail = "pickerRoot=null";
@@ -349,7 +314,6 @@ namespace TraitLocker.Patches
                 }
 
                 var sources = new List<Transform>(8);
-                var shownNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 Transform divisionSrc = null;
                 Transform categorySrc = null;
                 for (int i = 0; i < container.childCount; i++)
@@ -388,7 +352,6 @@ namespace TraitLocker.Patches
                     if (entrySrc == null)
                         continue;
                     sources.Add(entrySrc);
-                    HarvestDisplayedTraitNames(entrySrc, shownNames);
                 }
 
                 if (sources.Count == 0)
@@ -480,10 +443,7 @@ namespace TraitLocker.Patches
                 _chunkDivTpl = divisionTpl;
                 _chunkCatTpl = categoryTpl;
                 _chunkPicks = picks;
-                _chunkShownNames = shownNames;
                 _chunkIndex = 0;
-                _chunkClones = 0;
-                _chunkGaps = 0;
                 _pickerRebuildSlot = slot;
                 _pickerRebuildActive = true;
                 _quietProductRebuild = true;
@@ -494,21 +454,19 @@ namespace TraitLocker.Patches
             }
             catch (Exception ex)
             {
-                AbortChunkedPickerRebuild(destroyTemplates: true);
+                AbortChunkedPickerRebuild();
                 detail = "ex=" + ex.Message;
                 Plugin.Log?.LogWarning($"{PlayerCardLogTag} BeginChunkedPickerRebuild FAIL {ex.Message}");
                 return false;
             }
         }
 
-        /// <summary>Clone/paint up to <paramref name="rowsThisFrame"/> picker rows. Returns true while more remain.</summary>
-        public static bool TickChunkedPickerRebuild(int rowsThisFrame, out string detail)
+        /// <summary>Clone and paint up to rowsThisFrame picker rows. Returns true while more remain.</summary>
+        public static bool TickChunkedPickerRebuild(int rowsThisFrame)
         {
-            detail = "";
             if (!_chunkActive || _chunkContainer == null || _chunkContainer.Equals(null)
                 || _chunkPaintTpl == null || _chunkPicks == null)
             {
-                detail = "chunkInactive";
                 return false;
             }
 
@@ -521,92 +479,56 @@ namespace TraitLocker.Patches
                 while (made < rowsThisFrame && _chunkIndex < _chunkPicks.Count)
                 {
                     int i = _chunkIndex;
-                    TraitPickerOption opt = _chunkPicks[i];
-                    TraitType trait = opt.Kind == TraitPickerKind.Trait ? opt.Trait : TraitType.None;
-                    GameObject clone = UnityEngine.Object.Instantiate(
-                        _chunkPaintTpl, _chunkContainer, false);
-                    string cloneSuffix = opt.Kind == TraitPickerKind.Trait
-                        ? ((int)trait).ToString()
-                        : opt.Kind.ToString();
-                    clone.name = TraitClonePrefix + i + "_" + cloneSuffix;
-                    PickerCloneIds.Add(clone.GetInstanceID());
-                    clone.SetActive(true);
-                    EnsureLayoutParticipates(clone);
-
-                    string paintDetail;
-                    bool iconPainted;
-                    PaintTraitEntryRow(clone, opt, out paintDetail, out iconPainted);
-                    _chunkClones++;
-
-                    string pickSrcKind;
-                    TryApplyHorizontalPickSplit(
-                        clone,
-                        _chunkContainer,
-                        i,
-                        requireSoulShopButton: false,
-                        applyP3: false,
-                        out pickSrcKind);
-
-                    if (i < _chunkPicks.Count - 1)
-                    {
-                        string method, gapDetail, lineMode;
-                        GameObject lineGo;
-                        int nGaps = TryCreateInterEntryGaps(
-                            i, _chunkContainer, _chunkDivTpl, _chunkCatTpl,
-                            out method, out gapDetail, out lineMode, out lineGo);
-                        if (nGaps > 0)
-                            _chunkGaps += nGaps;
-                    }
-
+                    BuildPickerRow(
+                        i, _chunkPicks[i], _chunkContainer, _chunkPaintTpl, _chunkDivTpl,
+                        i < _chunkPicks.Count - 1);
                     _chunkIndex++;
                     made++;
                 }
 
-                bool more = _chunkIndex < _chunkPicks.Count;
-                detail = $"chunkTick made={made} idx={_chunkIndex}/{_chunkPicks.Count} more={(more ? 1 : 0)}";
-                return more;
+                return _chunkIndex < _chunkPicks.Count;
             }
             catch (Exception ex)
             {
-                detail = "ex=" + ex.Message;
                 Plugin.Log?.LogWarning($"{PlayerCardLogTag} TickChunkedPickerRebuild FAIL {ex.Message}");
                 return false;
             }
         }
 
-        /// <summary>
-        /// 1.0.90 TL-188: sync wrapper — burns through chunked Finalize (layout 1+ rows/tick).
-        /// Prefer <see cref="TickChunkedPickerFinalize"/> from the preload tick.
-        /// </summary>
-        public static bool FinishChunkedPickerRebuild(out string detail)
+        private static void BuildPickerRow(
+            int i,
+            TraitPickerOption opt,
+            Transform container,
+            GameObject paintTemplate,
+            GameObject divisionTpl,
+            bool addGap)
         {
-            detail = "";
-            int guard = 0;
-            while (guard++ < 4096)
-            {
-                bool more = TickChunkedPickerFinalize(64, out detail);
-                if (!more)
-                    return detail != null
-                        && detail.StartsWith("chunkFinish", StringComparison.Ordinal);
-            }
-
-            detail = "FAIL finalizeGuard";
-            AbortChunkedPickerRebuild(destroyTemplates: true);
-            return false;
+            TraitType trait = opt.Kind == TraitPickerKind.Trait ? opt.Trait : TraitType.None;
+            GameObject clone = UnityEngine.Object.Instantiate(paintTemplate, container, false);
+            string cloneSuffix = opt.Kind == TraitPickerKind.Trait
+                ? ((int)trait).ToString()
+                : opt.Kind.ToString();
+            clone.name = TraitClonePrefix + i + "_" + cloneSuffix;
+            PickerCloneIds.Add(clone.GetInstanceID());
+            clone.SetActive(true);
+            EnsureLayoutParticipates(clone);
+            PaintTraitEntryRow(clone, opt);
+            TryApplyHorizontalPickSplit(clone, container, i);
+            if (addGap)
+                TryCreateInterEntryGaps(i, container, divisionTpl);
         }
 
+
         /// <summary>
-        /// 1.0.90 TL-188: spread Finalize layout across frames (default 1 SplitRow per call).
-        /// Returns true while more layout rows remain. When false, <paramref name="detail"/>
-        /// starts with <c>chunkFinish</c> on success, or a failure token.
+        /// Spread finalize layout across frames. Returns true while more layout rows remain.
+        /// When false, <paramref name="finished"/> is true only after a successful finish.
         /// </summary>
-        public static bool TickChunkedPickerFinalize(int rowsThisFrame, out string detail)
+        public static bool TickChunkedPickerFinalize(int rowsThisFrame, out bool finished)
         {
-            detail = "";
+            finished = false;
             if (!_chunkActive || _chunkContainer == null || _chunkContainer.Equals(null))
             {
-                detail = "chunkInactive";
-                AbortChunkedPickerRebuild(destroyTemplates: true);
+                AbortChunkedPickerRebuild();
                 return false;
             }
 
@@ -671,12 +593,7 @@ namespace TraitLocker.Patches
                 }
 
                 if (_chunkFinalizeIndex < _chunkFinalizeRows.Count)
-                {
-                    detail =
-                        $"chunkFinalizeTick made={made} idx={_chunkFinalizeIndex}/" +
-                        $"{_chunkFinalizeRows.Count} more=1";
                     return true;
-                }
 
                 // End pass — once after all rows laid out.
                 ClampInterEntrySpacerHeights(container);
@@ -692,7 +609,6 @@ namespace TraitLocker.Patches
                 {
                     _listBuiltContainerId = container.GetInstanceID();
                     _applyLiveDoneForBuiltList = true;
-                    _appliedConfigGen = PlayerCardUiConfig.ConfigGeneration;
                     ListBuildGeneration++;
                 }
                 catch { /* ignore */ }
@@ -702,12 +618,8 @@ namespace TraitLocker.Patches
                 WirePickerPickActions(container, slot);
                 _wiredContainerId = container.GetInstanceID();
                 _lastFramedSlot = slot;
-                int disabled = DisablePickForCurrentSelection(container, slot);
+                DisablePickForCurrentSelection(container, slot);
 
-                detail =
-                    $"chunkFinish slot={(int)slot} clones={_chunkClones} gaps={_chunkGaps} " +
-                    $"finalizeRows={_chunkFinalizeRows.Count} children={container.childCount} " +
-                    $"pickDisabled={disabled} container={BuildPath(container)}";
                 if (_chunkPaintTpl != null) UnityEngine.Object.Destroy(_chunkPaintTpl);
                 if (_chunkDivTpl != null) UnityEngine.Object.Destroy(_chunkDivTpl);
                 if (_chunkCatTpl != null) UnityEngine.Object.Destroy(_chunkCatTpl);
@@ -715,14 +627,14 @@ namespace TraitLocker.Patches
                 _pickerRebuildActive = false;
                 _quietProductRebuild = false;
                 _pickerRebuildSlot = TraitSlot.None;
+                finished = true;
                 return false;
             }
             catch (Exception ex)
             {
-                detail = "FAIL " + ex.Message;
                 Plugin.Log?.LogWarning(
                     $"{PlayerCardLogTag} TickChunkedPickerFinalize FAIL {ex.Message}");
-                AbortChunkedPickerRebuild(destroyTemplates: true);
+                AbortChunkedPickerRebuild();
                 return false;
             }
         }
@@ -739,16 +651,13 @@ namespace TraitLocker.Patches
             ReclampSplitRowTextWidths(container, "PlayerCard.chunk.row", onlyWrap: wrap);
         }
 
-        public static void AbortChunkedPickerRebuild(bool destroyTemplates)
+        public static void AbortChunkedPickerRebuild()
         {
             try
             {
-                if (destroyTemplates)
-                {
-                    if (_chunkPaintTpl != null) UnityEngine.Object.Destroy(_chunkPaintTpl);
-                    if (_chunkDivTpl != null) UnityEngine.Object.Destroy(_chunkDivTpl);
-                    if (_chunkCatTpl != null) UnityEngine.Object.Destroy(_chunkCatTpl);
-                }
+                if (_chunkPaintTpl != null) UnityEngine.Object.Destroy(_chunkPaintTpl);
+                if (_chunkDivTpl != null) UnityEngine.Object.Destroy(_chunkDivTpl);
+                if (_chunkCatTpl != null) UnityEngine.Object.Destroy(_chunkCatTpl);
             }
             catch { /* ignore */ }
             ClearChunkStateKeepFlags();
@@ -794,10 +703,7 @@ namespace TraitLocker.Patches
             _chunkDivTpl = null;
             _chunkCatTpl = null;
             _chunkPicks = null;
-            _chunkShownNames = null;
             _chunkIndex = 0;
-            _chunkClones = 0;
-            _chunkGaps = 0;
             _chunkFinalizeBegun = false;
             _chunkFinalizeIndex = 0;
             _chunkFinalizeRows.Clear();
@@ -869,7 +775,6 @@ namespace TraitLocker.Patches
 
                 MethodInfo postfix = AccessTools.Method(typeof(UiModExperiments), postfixName);
                 harmony.Patch(mi, postfix: new HarmonyMethod(postfix));
-                // TL-628: leftover postfix install boot log removed.
                 return 1;
             }
             catch (Exception ex)
@@ -953,7 +858,6 @@ namespace TraitLocker.Patches
             // Remember source for SELECT clone only. List rebuild runs solely on TL_TraitPickerHost.
             if (!SoulShopTraitPicker.IsPickerHost(entry.transform))
             {
-                SoulShopTraitPicker.RememberPlayerCardSource(entry.transform);
                 return;
             }
 
@@ -969,8 +873,6 @@ namespace TraitLocker.Patches
                 {
                     _liveGapContainer = cloneContainer;
                     PlayerCardUiConfig.EnsureLifecycleRunner(cloneContainer);
-                    if (_appliedConfigGen != PlayerCardUiConfig.ConfigGeneration)
-                        ApplyPlayerCardLayout("UpdateCard.cloneGenSync");
                 }
                 return;
             }
@@ -984,23 +886,6 @@ namespace TraitLocker.Patches
             return;
         }
 
-        private static bool IsUnderLivePlayerCard(Transform t)
-        {
-            if (t == null)
-                return false;
-            for (Transform p = t; p != null; p = p.parent)
-            {
-                string n = p.name ?? "";
-                if (n.IndexOf("PlayerCardWindow", StringComparison.OrdinalIgnoreCase) >= 0
-                    || n.IndexOf("ScrollRectContainer", StringComparison.OrdinalIgnoreCase) >= 0
-                    || n.IndexOf("RightPage", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    return p.gameObject != null && p.gameObject.activeInHierarchy;
-                }
-            }
-
-            return false;
-        }
 
         /// <summary>
         /// 1.0.55: strip ALL ScrollRectContainer children, viewport raycast+clip, top CategoryClean h20,
@@ -1038,7 +923,6 @@ namespace TraitLocker.Patches
 
                 // Collect Trait Entry + Division Line + Category templates BEFORE strip.
                 var sources = new List<Transform>(8);
-                var shownNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 Transform divisionSrc = null;
                 Transform categorySrc = null;
                 for (int i = 0; i < container.childCount; i++)
@@ -1083,7 +967,6 @@ namespace TraitLocker.Patches
                     if (entrySrc == null)
                         continue;
                     sources.Add(entrySrc);
-                    HarvestDisplayedTraitNames(entrySrc, shownNames);
                 }
 
                 if (sources.Count == 0)
@@ -1188,41 +1071,9 @@ namespace TraitLocker.Patches
 
                 for (int i = 0; i < picks.Count; i++)
                 {
-                    TraitPickerOption opt = picks[i];
-                    TraitType trait = opt.Kind == TraitPickerKind.Trait ? opt.Trait : TraitType.None;
-                    GameObject clone = UnityEngine.Object.Instantiate(paintTemplate, container, false);
-                    string cloneSuffix = opt.Kind == TraitPickerKind.Trait
-                        ? ((int)trait).ToString()
-                        : opt.Kind.ToString();
-                    clone.name = TraitClonePrefix + i + "_" + cloneSuffix;
-                    PickerCloneIds.Add(clone.GetInstanceID());
-                    clone.SetActive(true);
-                    EnsureLayoutParticipates(clone);
-
-                    string detail;
-                    bool iconPainted;
-                    PaintTraitEntryRow(clone, opt, out detail, out iconPainted);
-
-                    // 1.0.68/69: PICK on EVERY trait row — Soul when available, else fallback.
-                    string pickSrcKind;
-                    TryApplyHorizontalPickSplit(
-                        clone,
-                        container,
-                        i,
-                        requireSoulShopButton: false,
-                        applyP3: i == 0 && EnableP3OnRow0,
-                        out pickSrcKind);
-                    // Inter-entry Empty5 + Native53Exact gap.
-                    if (i < picks.Count - 1)
-                    {
-                        string method;
-                        string gapDetail;
-                        string lineMode;
-                        GameObject lineGo;
-                        TryCreateInterEntryGaps(
-                            i, container, divisionTpl, categoryTpl,
-                            out method, out gapDetail, out lineMode, out lineGo);
-                    }
+                    BuildPickerRow(
+                        i, picks[i], container, paintTemplate, divisionTpl,
+                        i < picks.Count - 1);
                 }
 
                 // TL-416: bottom CategoryClean spacer h=20 after last entry (match top).
@@ -1284,8 +1135,7 @@ namespace TraitLocker.Patches
 
                     ClampInterEntrySpacerHeights(container); // pads only after wrap/dock
 
-                    _appliedConfigGen = PlayerCardUiConfig.ConfigGeneration;
-                    // 1.0.82: rebuild already applied layout — OnEnable layout can skip.
+                    // rebuild already applied layout — OnEnable layout can skip.
                     try
                     {
                         _listBuiltContainerId = container.GetInstanceID();
@@ -1327,33 +1177,18 @@ namespace TraitLocker.Patches
         private static int TryCreateInterEntryGaps(
             int afterCloneIndex,
             Transform container,
-            GameObject divisionTpl,
-            GameObject categoryTpl,
-            out string method,
-            out string detail,
-            out string lineMode,
-            out GameObject lineGo)
+            GameObject divisionTpl)
         {
-            method = "none";
-            detail = "";
-            lineMode = "none";
-            lineGo = null;
             if (container == null)
                 return 0;
 
-            // categoryTpl unused on Empty5 product path (kept for call-site compatibility).
-            _ = categoryTpl;
-
-            lineMode = "Native53Exact";
-            method = "Empty5";
             float pre = PlayerCardUiConfig.PreLinePad;
             float post = PlayerCardUiConfig.PostLinePad;
             int added = 0;
-            var names = new StringBuilder();
             try
             {
-                // 1.0.72: when preLinePad or postLinePad is 0, omit that EmptyLE spacer element
-                // so VLG does not insert an extra child slot / spacing around a zero-height GO.
+                // When preLinePad or postLinePad is 0, omit that EmptyLE spacer so VLG
+                // does not insert an extra child slot around a zero-height object.
                 GameObject top = pre > 0f
                     ? BuildEmptyLeSpacer(container, GapSpacerPrefix + "E5top_" + afterCloneIndex, pre)
                     : null;
@@ -1366,19 +1201,13 @@ namespace TraitLocker.Patches
                 GameObject bot = post > 0f
                     ? BuildEmptyLeSpacer(container, GapSpacerPrefix + "E5bot_" + afterCloneIndex, post)
                     : null;
-                lineGo = line;
-                if (top != null) { added++; AppendGapName(names, top.name); }
-                if (line != null) { added++; AppendGapName(names, line.name); }
-                if (bot != null) { added++; AppendGapName(names, bot.name); }
-                if (line == null && added > 0)
-                    method = "Empty5_noLine";
-                detail = "pre=" + pre + "+Native53Exact+post=" + post
-                    + " hardColor=1 gos=" + names;
+                if (top != null) added++;
+                if (line != null) added++;
+                if (bot != null) added++;
             }
             catch (Exception ex)
             {
-                detail = "ex=" + ex.Message;
-                method = method + "_FAIL";
+                Plugin.Log?.LogWarning($"{PlayerCardLogTag} gap FAIL {ex.Message}");
                 return added;
             }
 
@@ -1454,13 +1283,6 @@ namespace TraitLocker.Patches
         }
 
 
-        private static bool ColorsApprox(Color a, Color b)
-        {
-            return Mathf.Abs(a.r - b.r) < 0.02f
-                && Mathf.Abs(a.g - b.g) < 0.02f
-                && Mathf.Abs(a.b - b.b) < 0.02f
-                && Mathf.Abs(a.a - b.a) < 0.02f;
-        }
 
         /// <summary>
         /// 1.0.78–1.0.82: re-apply hardcoded pad/layout (Empty5 spacers when pre/post == 0 vs &gt; 0) +
@@ -1547,9 +1369,6 @@ namespace TraitLocker.Patches
                 }
                 Canvas.ForceUpdateCanvases();
 
-                _appliedConfigGen = PlayerCardUiConfig.ConfigGeneration;
-
-
                 // 1.0.82: mark this container's built list as layout-complete (OnEnable can skip).
                 try
                 {
@@ -1589,7 +1408,6 @@ namespace TraitLocker.Patches
                 bool hasMarker = FindChildByName(container, TraitOnlyMarkerName) != null;
                 bool clonesOnly = hasMarker && ContainerIsTraitClonesOnly(container);
                 bool sameInstance = id == _listBuiltContainerId && _listBuiltContainerId != -1;
-                bool genOk = _appliedConfigGen == PlayerCardUiConfig.ConfigGeneration;
                 bool done = _applyLiveDoneForBuiltList;
 
                 for (int ci = 0; ci < container.childCount; ci++)
@@ -1599,7 +1417,7 @@ namespace TraitLocker.Patches
                         splitN++;
                 }
 
-                if (clonesOnly && sameInstance && genOk && done && splitN > 0)
+                if (clonesOnly && sameInstance && done && splitN > 0)
                 {
                     detail = $"listAlreadyBuilt containerId={id} splitRows={splitN}";
                     return true;
@@ -1607,7 +1425,7 @@ namespace TraitLocker.Patches
 
                 detail =
                     $"needFull clonesOnly={(clonesOnly ? 1 : 0)} sameInst={(sameInstance ? 1 : 0)} " +
-                    $"genOk={(genOk ? 1 : 0)} done={(done ? 1 : 0)} splitRows={splitN}";
+                    $"done={(done ? 1 : 0)} splitRows={splitN}";
             }
             catch (Exception ex)
             {
@@ -1743,14 +1561,6 @@ namespace TraitLocker.Patches
         }
 
 
-        private static void AppendGapName(StringBuilder sb, string name)
-        {
-            if (sb == null || string.IsNullOrEmpty(name))
-                return;
-            if (sb.Length > 0)
-                sb.Append('+');
-            sb.Append(name);
-        }
 
         private static GameObject BuildEmptyLeSpacer(Transform parent, string name, float height)
         {
@@ -1770,24 +1580,6 @@ namespace TraitLocker.Patches
             return go;
         }
 
-        /// <summary>
-        /// Literal 1.0.53 EmptyLE pad — LE preferredHeight only; no ForceFixedSpacerRectHeight,
-        /// no EnsureSpacerScrollRaycast (those did not exist on the 1.0.53 D path).
-        /// </summary>
-        private static GameObject BuildEmptyLeSpacerExact53(Transform parent, string name, float height)
-        {
-            var go = new GameObject(name, typeof(RectTransform), typeof(LayoutElement));
-            go.transform.SetParent(parent, false);
-            var le = go.GetComponent<LayoutElement>();
-            le.ignoreLayout = false;
-            le.minHeight = height;
-            le.preferredHeight = height;
-            le.flexibleHeight = 0f;
-            le.flexibleWidth = 1f;
-            go.SetActive(true);
-            EnsureLayoutParticipates(go);
-            return go;
-        }
 
         /// <summary>
         /// 1.0.64 Native53Exact — 1.0.53 Division Line clone without ForceVisible:
@@ -1822,106 +1614,8 @@ namespace TraitLocker.Patches
             return line;
         }
 
-        /// <summary>
-        /// Division Line clone. <paramref name="nativeOnly"/> = V1 NativeOnly (no _ruleImg);
-        /// false = ForceVisible + dark _ruleImg (1.0.63 product path).
-        /// </summary>
-        private static GameObject BuildDivisionLineGap(
-            Transform parent,
-            string name,
-            GameObject divisionTpl,
-            float lineHeight,
-            bool nativeOnly)
-        {
-            if (parent == null || divisionTpl == null)
-                return null;
-            // Cache native Division Line template Image color/sprite before we mutate clones.
-            CacheNativeLineTemplate(divisionTpl);
 
-            GameObject line = UnityEngine.Object.Instantiate(divisionTpl, parent, false);
-            line.name = name;
-            line.SetActive(true);
-            ClearGapTmpOnly(line);
 
-            float lineH;
-            if (nativeOnly)
-            {
-                // D1: vanilla line is h=3 (ProfileWindow_HorizontalLine). Pin that; no synthetic bar.
-                lineH = Mathf.Max(3f, lineHeight > 0f ? lineHeight : 3f);
-            }
-            else
-            {
-                lineH = Mathf.Max(lineHeight, VisibleLineHeight);
-            }
-
-            float width = ResolveContentWidth(parent);
-            // 1.0.63: explicit WxH like the native Division Line — do NOT stretch-zero under VLG.
-            ForceDivisionLineGeometry(line, lineH, width);
-            EnsureLayoutParticipates(line);
-            // Raycast must NOT zero the parchment Image alpha (1.0.59/60 bug).
-            EnsureSpacerScrollRaycast(line, "DivisionLine");
-            if (nativeOnly)
-            {
-                ForceVisibleLineImagesNativeOnly(line); // AFTER raycast — restores alpha/color
-            }
-            else
-            {
-                // Empty12 stripe = near-black probe contrast; others dark brown.
-                bool highContrast = name != null
-                    && name.IndexOf("E12line_", StringComparison.OrdinalIgnoreCase) >= 0;
-                ForceVisibleLineImages(line, highContrast);
-            }
-            return line;
-        }
-
-        /// <summary>Parent content width, else native Division Line 795.</summary>
-        private static float ResolveContentWidth(Transform parent)
-        {
-            try
-            {
-                var prt = parent as RectTransform ?? parent?.GetComponent<RectTransform>();
-                if (prt != null && prt.rect.width > 8f)
-                    return prt.rect.width;
-            }
-            catch
-            {
-                // ignore
-            }
-            return NativeDivisionLineWidth;
-        }
-
-        /// <summary>
-        /// Pin Division Line like the native line: point anchors + explicit sizeDelta (W,H).
-        /// Stretch-X via <see cref="ForceFixedSpacerRectHeight"/> collapsed width under VLG
-        /// (1.0.62 invisible strokes despite lineVisible=1).
-        /// </summary>
-        private static void ForceDivisionLineGeometry(GameObject go, float height, float width)
-        {
-            if (go == null || height <= 0f)
-                return;
-            float w = width > 8f ? width : NativeDivisionLineWidth;
-            var rt = go.transform as RectTransform ?? go.GetComponent<RectTransform>();
-            if (rt == null)
-                return;
-
-            rt.anchorMin = new Vector2(0f, 1f);
-            rt.anchorMax = new Vector2(0f, 1f);
-            rt.pivot = new Vector2(0f, 1f);
-            rt.sizeDelta = new Vector2(w, height);
-            // VLG owns Y; keep X at left edge of content.
-            Vector2 ap = rt.anchoredPosition;
-            ap.x = 0f;
-            rt.anchoredPosition = ap;
-
-            var le = go.GetComponent<LayoutElement>() ?? go.AddComponent<LayoutElement>();
-            le.ignoreLayout = false;
-            le.minHeight = height;
-            le.preferredHeight = height;
-            le.minWidth = w;
-            le.preferredWidth = w;
-            le.flexibleHeight = 0f;
-            le.flexibleWidth = 0f;
-        }
 
         /// <summary>Scrubbed Category header stub (top uses h20; A′ uses h5).</summary>
         private static GameObject BuildCategoryCleanGap(
@@ -2076,107 +1770,7 @@ namespace TraitLocker.Patches
             }
         }
 
-        /// <summary>VLG wrapper: pad LE + force-visible Division Line + pad LE (equal pads). No TextAnchor.</summary>
-        private static GameObject BuildEqualPadStrongLineWrapper(
-            Transform parent,
-            string name,
-            GameObject divisionTpl,
-            float pad,
-            out string detail)
-        {
-            detail = "";
-            if (divisionTpl == null)
-                return null;
 
-            const float LineH = 3f;
-            var wrap = new GameObject(name, typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(LayoutElement));
-            wrap.transform.SetParent(parent, false);
-            var wrapLe = wrap.GetComponent<LayoutElement>();
-            wrapLe.ignoreLayout = false;
-            wrapLe.minHeight = pad * 2f + LineH;
-            wrapLe.preferredHeight = pad * 2f + LineH;
-            wrapLe.flexibleHeight = 0f;
-            wrapLe.flexibleWidth = 1f;
-
-            var vlg = wrap.GetComponent<VerticalLayoutGroup>();
-            // No childAlignment / TextAnchor (needs TextRenderingModule).
-            vlg.childControlHeight = true;
-            vlg.childControlWidth = true;
-            vlg.childForceExpandHeight = false;
-            vlg.childForceExpandWidth = true;
-            vlg.spacing = 0f;
-            vlg.padding = new RectOffset(0, 0, 0, 0);
-
-            BuildEmptyLeSpacer(wrap.transform, name + "_padTop", pad);
-            GameObject line = UnityEngine.Object.Instantiate(divisionTpl, wrap.transform, false);
-            line.name = name + "_line";
-            line.SetActive(true);
-            ClearGapTmpOnly(line);
-            ForceVisibleLineImages(line);
-            var lineLe = line.GetComponent<LayoutElement>() ?? line.AddComponent<LayoutElement>();
-            lineLe.ignoreLayout = false;
-            lineLe.minHeight = LineH;
-            lineLe.preferredHeight = LineH;
-            lineLe.flexibleHeight = 0f;
-            BuildEmptyLeSpacer(wrap.transform, name + "_padBot", pad);
-
-            wrap.SetActive(true);
-            EnsureLayoutParticipates(wrap);
-            detail = $"pad={pad}+strongLine{LineH}+pad={pad} wrapH={wrapLe.preferredHeight}";
-            return wrap;
-        }
-
-        /// <summary>
-        /// VLG with equal top/bottom <see cref="VerticalLayoutGroup.padding"/> + spacing;
-        /// single force-visible Division Line child. No TextAnchor.
-        /// </summary>
-        private static GameObject BuildVlgPadSpacingLineWrapper(
-            Transform parent,
-            string name,
-            GameObject divisionTpl,
-            float pad,
-            out string detail)
-        {
-            detail = "";
-            if (divisionTpl == null)
-                return null;
-
-            const float LineH = 3f;
-            int padI = Mathf.Max(1, Mathf.RoundToInt(pad));
-            var wrap = new GameObject(name, typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(LayoutElement));
-            wrap.transform.SetParent(parent, false);
-            var wrapLe = wrap.GetComponent<LayoutElement>();
-            wrapLe.ignoreLayout = false;
-            wrapLe.minHeight = pad * 2f + LineH;
-            wrapLe.preferredHeight = pad * 2f + LineH;
-            wrapLe.flexibleHeight = 0f;
-            wrapLe.flexibleWidth = 1f;
-
-            var vlg = wrap.GetComponent<VerticalLayoutGroup>();
-            vlg.childControlHeight = true;
-            vlg.childControlWidth = true;
-            vlg.childForceExpandHeight = false;
-            vlg.childForceExpandWidth = true;
-            vlg.spacing = padI; // air around line via spacing+padding
-            vlg.padding = new RectOffset(0, 0, padI, padI);
-
-            GameObject line = UnityEngine.Object.Instantiate(divisionTpl, wrap.transform, false);
-            line.name = name + "_line";
-            line.SetActive(true);
-            ClearGapTmpOnly(line);
-            ForceVisibleLineImages(line);
-            var lineLe = line.GetComponent<LayoutElement>() ?? line.AddComponent<LayoutElement>();
-            lineLe.ignoreLayout = false;
-            lineLe.minHeight = LineH;
-            lineLe.preferredHeight = LineH;
-            lineLe.flexibleHeight = 0f;
-
-            wrap.SetActive(true);
-            EnsureLayoutParticipates(wrap);
-            // Note: pad+spacing+pad may exceed wrapLe; layout will expand — intentional equal air.
-            detail = $"vlg.padding={padI}/{padI} spacing={padI} strongLine{LineH}";
-            return wrap;
-        }
 
         /// <summary>Clear TMP only — leave Images alone (use ForceVisibleLineImages for lines).</summary>
         private static void ClearGapTmpOnly(GameObject root)
@@ -2217,155 +1811,7 @@ namespace TraitLocker.Patches
             }
         }
 
-        /// <summary>
-        /// Enable Image, restore native Division Line template sprite/color, bump alpha only if ~0;
-        /// LE/rectH ≥ 3; no grey recolor; no _ruleImg.
-        /// </summary>
-        private static void ForceVisibleLineImagesNativeOnly(GameObject root)
-        {
-            if (root == null)
-                return;
 
-            // Ensure layout height so a 0-tall line cannot "draw".
-            var le = root.GetComponent<LayoutElement>() ?? root.AddComponent<LayoutElement>();
-            float h = Mathf.Max(3f, le.preferredHeight > 0f ? le.preferredHeight : 3f);
-            le.ignoreLayout = false;
-            le.minHeight = Mathf.Max(3f, le.minHeight);
-            le.preferredHeight = h;
-            le.flexibleHeight = 0f;
-            ForceFixedSpacerRectHeight(root, h);
-
-            Image[] imgs = root.GetComponentsInChildren<Image>(true);
-            for (int i = 0; i < imgs.Length; i++)
-            {
-                Image img = imgs[i];
-                if (img == null)
-                    continue;
-                // Never treat synthetic rule as native path.
-                if ((img.gameObject.name ?? "").IndexOf("_ruleImg", StringComparison.OrdinalIgnoreCase) >= 0)
-                    continue;
-
-                img.enabled = true;
-                img.gameObject.SetActive(true);
-                if (img.sprite == null && _nativeLineTemplateSprite != null)
-                    img.sprite = _nativeLineTemplateSprite;
-
-                Color c = img.color;
-                // Restore template RGB if present; only bump alpha when invisible.
-                if (_nativeLineColorCached)
-                {
-                    c.r = _nativeLineTemplateColor.r;
-                    c.g = _nativeLineTemplateColor.g;
-                    c.b = _nativeLineTemplateColor.b;
-                    if (c.a < 0.05f)
-                        c.a = Mathf.Max(0.85f, _nativeLineTemplateColor.a);
-                    else if (_nativeLineTemplateColor.a >= 0.05f)
-                        c.a = _nativeLineTemplateColor.a;
-                }
-                else if (c.a < 0.05f)
-                {
-                    c = new Color(1f, 1f, 1f, 0.85f);
-                }
-                img.color = c;
-                img.raycastTarget = true;
-            }
-
-        }
-
-        /// <summary>
-        /// ForceVisible (1.0.63): dark parchment-contrast stroke + explicit-width _ruleImg
-        /// (ignoreLayout). 1.0.62 light grey + stretch-X sizeDelta.x=0 was invisible on screen.
-        /// </summary>
-        private static void ForceVisibleLineImages(GameObject root, bool highContrast = false)
-        {
-            if (root == null)
-                return;
-
-            Color stroke = highContrast ? ProbeDarkLineColor : StrongLineColor;
-            float width = NativeDivisionLineWidth;
-            try
-            {
-                var rootRt = root.transform as RectTransform ?? root.GetComponent<RectTransform>();
-                if (rootRt != null)
-                {
-                    if (rootRt.rect.width > 8f)
-                        width = rootRt.rect.width;
-                    else if (rootRt.sizeDelta.x > 8f)
-                        width = rootRt.sizeDelta.x;
-                    else if (root.transform.parent is RectTransform prt && prt.rect.width > 8f)
-                        width = prt.rect.width;
-                }
-            }
-            catch
-            {
-                width = NativeDivisionLineWidth;
-            }
-
-            Image[] imgs = root.GetComponentsInChildren<Image>(true);
-            int n = 0;
-            for (int i = 0; i < imgs.Length; i++)
-            {
-                Image img = imgs[i];
-                if (img == null)
-                    continue;
-                // Skip our synthetic rule if re-entering — refreshed below.
-                if ((img.gameObject.name ?? "").IndexOf("_ruleImg", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    n++;
-                    continue;
-                }
-                img.enabled = true;
-                img.gameObject.SetActive(true);
-                // Tint native parchment sprite dark so it also contrasts (keep sprite).
-                Color c = stroke;
-                if (img.sprite != null)
-                {
-                    // Keep sprite; multiply-ish dark RGB at full alpha.
-                    c = new Color(stroke.r, stroke.g, stroke.b, Mathf.Max(0.9f, stroke.a));
-                }
-                img.color = c;
-                img.raycastTarget = true;
-                n++;
-            }
-
-            string ruleName = root.name + "_ruleImg";
-            Transform existingRule = root.transform.Find(ruleName);
-            GameObject ruleGo;
-            if (existingRule == null)
-            {
-                ruleGo = new GameObject(ruleName, typeof(RectTransform), typeof(Image), typeof(LayoutElement));
-                ruleGo.transform.SetParent(root.transform, false);
-            }
-            else
-            {
-                ruleGo = existingRule.gameObject;
-            }
-
-            ruleGo.SetActive(true);
-            var rt = ruleGo.GetComponent<RectTransform>() ?? ruleGo.AddComponent<RectTransform>();
-            // Point anchors + explicit width (same class as the native Division Line) — no stretch-zero.
-            rt.anchorMin = new Vector2(0f, 0.5f);
-            rt.anchorMax = new Vector2(0f, 0.5f);
-            rt.pivot = new Vector2(0f, 0.5f);
-            rt.sizeDelta = new Vector2(width, VisibleLineHeight);
-            rt.anchoredPosition = Vector2.zero;
-
-            var imgRule = ruleGo.GetComponent<Image>() ?? ruleGo.AddComponent<Image>();
-            imgRule.sprite = null; // solid color bar
-            imgRule.color = stroke;
-            imgRule.enabled = true;
-            imgRule.raycastTarget = true;
-
-            var le = ruleGo.GetComponent<LayoutElement>() ?? ruleGo.AddComponent<LayoutElement>();
-            // Do not participate in parent layout — parent LE already reserves line height.
-            le.ignoreLayout = true;
-            le.minHeight = VisibleLineHeight;
-            le.preferredHeight = VisibleLineHeight;
-            le.minWidth = width;
-            le.preferredWidth = width;
-            le.flexibleHeight = 0f;
-            le.flexibleWidth = 0f;
-        }
 
         /// <summary>Clear TMP / disable decorative Images on Category gap clones (keep layout).</summary>
         private static void StripGapChrome(GameObject root)
@@ -2403,12 +1849,9 @@ namespace TraitLocker.Patches
         private static bool TryApplyHorizontalPickSplit(
             GameObject entry,
             Transform container,
-            int rowIndex,
-            bool requireSoulShopButton,
-            bool applyP3,
-            out string pickSrc)
+            int rowIndex)
         {
-            pickSrc = "none";
+            string pickSrc = "none";
             string tag = "split #" + rowIndex;
             if (entry == null || container == null)
             {
@@ -2497,23 +1940,19 @@ namespace TraitLocker.Patches
                 ConstrainEntryToLeftSlot(entry);
 
                 GameObject pickCell = BuildPickButtonCell(
-                    wrap.transform, entry, requireSoulShopButton, out pickSrc);
+                    wrap.transform, entry, out pickSrc);
                 if (pickCell == null)
                 {
                     if (string.IsNullOrEmpty(pickSrc) || pickSrc == "none")
                         pickSrc = "FAIL:noPickCell";
                     Plugin.Log?.LogWarning(
-                        $"{PlayerCardLogTag} {tag} FAIL pickCell=null requireSoul={requireSoulShopButton} " +
+                        $"{PlayerCardLogTag} {tag} FAIL pickCell=null " +
                         $"pickSrc={pickSrc} (left chrome kept under wrap)");
                     EnsureLayoutParticipates(wrap);
                     return false;
                 }
 
-                pickCell.transform.SetAsLastSibling(); // right sibling
-
-                // P3 optional: harder Buy-clone LE neutralize on one row (#0) only.
-                if (applyP3)
-                    ApplyP3HarderBuyCloneNeutralize(pickCell, rowIndex);
+                pickCell.transform.SetAsLastSibling();
 
                 EnsureLayoutParticipates(wrap);
                 EnsureLayoutParticipates(leftSlot);
@@ -2532,42 +1971,19 @@ namespace TraitLocker.Patches
             }
         }
 
-        private static string ClassifyPickSource(string raw)
-        {
-            if (string.IsNullOrEmpty(raw) || raw == "none")
-                return "none";
-            if (raw.StartsWith("soulShopClone", StringComparison.Ordinal))
-                return "soulShopClone";
-            if (raw.StartsWith("fallback", StringComparison.Ordinal))
-                return "fallback";
-            if (raw.StartsWith("FAIL", StringComparison.Ordinal))
-                return "none";
-            return "none";
-        }
 
 
         /// <summary>
-        /// Right-hand PICK cell. When <paramref name="requireSoulShopButton"/>, only a cloned
-        /// Soul Shop Buy/SELECT/Preferential Treatment button is allowed (no handmade fallback).
-        /// 1.0.82: Instantiate from one cached prepared Soul clone (chrome applied once).
+        /// Right-hand PICK cell. Instantiate from one cached prepared Soul clone.
         /// </summary>
         private static GameObject BuildPickButtonCell(
             Transform parent,
             GameObject fontDonor,
-            bool requireSoulShopButton,
             out string source)
         {
             source = "none";
-            // Fallback warm on first PlayerCard rebuild if early probes never found Buy yet.
             GameObject cachedBtn = EnsureCachedPickButtonTemplate("BuildPickButtonCell", forceRefresh: false);
             bool haveSoul = cachedBtn != null;
-            if (requireSoulShopButton && !haveSoul)
-            {
-                source = "FAIL:noSoulShopButton";
-                Plugin.Log?.LogWarning(
-                    $"{PlayerCardLogTag} pickCell requireSoul=true but pickTplCache=null");
-                return null;
-            }
 
             float cellW = haveSoul ? _pickTplCellW : PickCellPrefWidth;
             float cellH = haveSoul ? _pickTplCellH : 36f;
@@ -2646,7 +2062,7 @@ namespace TraitLocker.Patches
                 if (hover != null)
                 {
                     // TL-461: hardcoded Soul Buy dark.
-                    Color livePick = PickerShellConfig.GetPickTextColor();
+                    Color livePick = PickerShellConfig.HardcodedPickTextColor;
                     Color pushUnsel = livePick;
                     Color pushSel = livePick;
                     hover.UnselectedTextColor = pushUnsel;
@@ -3260,7 +2676,7 @@ namespace TraitLocker.Patches
 
             h.PickEnabled = true;
             h.DisablePaintLocked = false;
-            Color livePick = PickerShellConfig.GetPickTextColor();
+            Color livePick = PickerShellConfig.HardcodedPickTextColor;
             h.UnselectedTextColor = livePick;
             h.SelectedTextColor = livePick;
             try
@@ -3342,33 +2758,6 @@ namespace TraitLocker.Patches
             }
         }
 
-        private static string SummarizeButtonSprites(GameObject root)
-        {
-            if (root == null)
-                return "";
-            var sb = new StringBuilder();
-            Image[] imgs = root.GetComponentsInChildren<Image>(true);
-            int n = 0;
-            for (int i = 0; i < imgs.Length && n < 6; i++)
-            {
-                Image im = imgs[i];
-                if (im == null)
-                    continue;
-                if (sb.Length > 0)
-                    sb.Append(';');
-                sb.Append(im.gameObject.name)
-                    .Append("(act=").Append(im.gameObject.activeSelf ? 1 : 0)
-                    .Append(",en=").Append(im.enabled ? 1 : 0).Append(")=")
-                    .Append(im.sprite != null ? im.sprite.name : "null")
-                    .Append("/rgba(")
-                    .Append(im.color.r.ToString("0.##")).Append(',')
-                    .Append(im.color.g.ToString("0.##")).Append(',')
-                    .Append(im.color.b.ToString("0.##")).Append(',')
-                    .Append(im.color.a.ToString("0.##")).Append(')');
-                n++;
-            }
-            return sb.ToString();
-        }
 
         private static void StretchToFill(RectTransform rt)
         {
@@ -3685,28 +3074,6 @@ namespace TraitLocker.Patches
             }
         }
 
-        private static bool EntryLooksLikeEideticMemory(GameObject entry)
-        {
-            if (entry == null)
-                return false;
-            try
-            {
-                TMP_Text[] tmps = entry.GetComponentsInChildren<TMP_Text>(true);
-                for (int i = 0; i < tmps.Length; i++)
-                {
-                    if (tmps[i] == null || string.IsNullOrEmpty(tmps[i].text))
-                        continue;
-                    string t = SanitizeRichText(tmps[i].text);
-                    if (t.IndexOf("Eidetic", StringComparison.OrdinalIgnoreCase) >= 0)
-                        return true;
-                }
-            }
-            catch
-            {
-                // ignore
-            }
-            return false;
-        }
 
         // 1.0.75: floor was 100 (overshot short rows); pad (+14/+7) removed — size from TMP span.
         private const float DefaultSplitRowHeight = 20f;
@@ -3832,8 +3199,7 @@ namespace TraitLocker.Patches
                 }
 
                 // 1.0.74: reapply centerIcon after row expand so icon mid tracks full left chrome/row height.
-                if (PlayerCardUiConfig.CenterIcon)
-                    ApplyCenterIconOnEntry(entry, left, wrap, true);
+                ApplyCenterIconOnEntry(entry, left, wrap);
 
             }
             catch (Exception ex)
@@ -3950,31 +3316,6 @@ namespace TraitLocker.Patches
             if (botLocalY < bot) bot = botLocalY;
         }
 
-        private static string ListRectMaskAncestors(Transform from)
-        {
-            if (from == null)
-                return "none";
-            var sb = new StringBuilder();
-            int depth = 0;
-            for (Transform t = from; t != null && depth < 10; t = t.parent, depth++)
-            {
-                var rm2 = t.GetComponent<RectMask2D>();
-                var mask = t.GetComponent<Mask>();
-                if (rm2 == null && mask == null)
-                    continue;
-                var rt = t as RectTransform ?? t.GetComponent<RectTransform>();
-                if (sb.Length > 0)
-                    sb.Append(';');
-                sb.Append(t.name).Append(':');
-                if (rm2 != null)
-                    sb.Append("RectMask2D(").Append(rm2.enabled ? "on" : "off").Append(')');
-                if (mask != null)
-                    sb.Append("Mask(").Append(mask.enabled ? "on" : "off").Append(')');
-                if (rt != null)
-                    sb.Append("@").Append(rt.rect.width.ToString("0.#")).Append('x').Append(rt.rect.height.ToString("0.#"));
-            }
-            return sb.Length > 0 ? sb.ToString() : "none";
-        }
 
         private static void ClampTmpField(
             object entry,
@@ -4100,19 +3441,6 @@ namespace TraitLocker.Patches
             }
         }
 
-        private static void SetPickLabelOn(GameObject root, string label)
-        {
-            if (root == null)
-                return;
-            TMP_Text[] tmps = root.GetComponentsInChildren<TMP_Text>(true);
-            for (int i = 0; i < tmps.Length; i++)
-            {
-                if (tmps[i] == null)
-                    continue;
-                tmps[i].enabled = true;
-                tmps[i].text = label;
-            }
-        }
 
         /// <summary>
         /// 1.0.72: Called when SoulShopOmniUIWindowController.CreateEntries completes (either during
@@ -4171,7 +3499,7 @@ namespace TraitLocker.Patches
                 float cellH = Mathf.Clamp(_pickTplCellH, 28f, 68f);
 
                 // TL-461: hardcoded Soul Buy dark (no live PickTextColor* cfg).
-                Color livePick = PickerShellConfig.GetPickTextColor();
+                Color livePick = PickerShellConfig.HardcodedPickTextColor;
                 Color pushUnsel = livePick;
                 Color pushSel = livePick;
 
@@ -4593,7 +3921,6 @@ namespace TraitLocker.Patches
                     return false;
                 }
 
-                _cachedSoulTextPath = BuildPath(best.transform);
                 Transform sel = best.transform.Find("Button Selected");
                 Transform unsel = best.transform.Find("Button Unselected");
                 TMP_Text tmp = best.GetComponentInChildren<TMP_Text>(true);
@@ -4807,49 +4134,7 @@ namespace TraitLocker.Patches
                 && Mathf.Abs(a.a - b.a) < 0.001f;
         }
 
-        /// <summary>
-        /// TL-461: push hardcoded Soul Buy dark onto enabled PICK hovers under host.
-        /// Skips DisablePaintLocked (other-slot disabled) rows. No live RGBA cfg.
-        /// </summary>
-        public static int ApplyLivePickTextColors(GameObject host, string reason)
-        {
-            if (host == null || host.Equals(null))
-                return 0;
-            int n = 0;
-            try
-            {
-                Color c = PickerShellConfig.GetPickTextColor();
-                PlayerCardPickButtonHover[] hovers =
-                    host.GetComponentsInChildren<PlayerCardPickButtonHover>(true);
-                for (int i = 0; i < hovers.Length; i++)
-                {
-                    PlayerCardPickButtonHover h = hovers[i];
-                    if (h == null || h.DisablePaintLocked || !h.PickEnabled)
-                        continue;
-                    h.UnselectedTextColor = c;
-                    h.SelectedTextColor = c;
-                    if (h.LabelTmp != null)
-                        ApplyTmpTextColor(h.LabelTmp, c);
-                    h.EnsureChromeState();
-                    n++;
-                }
-                // TL-464: deleted pickTextLive success LogInfo (cfg live-reload retired).
-            }
-            catch (Exception ex)
-            {
-                Plugin.Log?.LogWarning(
-                    $"{PlayerCardLogTag} pickTextHard FAIL miss=1 " +
-                    $"reason={reason ?? "?"} ex={ex.GetType().Name}:{ex.Message}");
-            }
-            return n;
-        }
 
-        private static bool TrySampleLiveDeselectedSoulBuyColors(out Color unselImgColor, out Color unselTmpColor)
-        {
-            Color sel;
-            string mech;
-            return TrySampleSoulBuySelectTextColorsLive(out unselImgColor, out unselTmpColor, out sel, out mech);
-        }
 
         /// <summary>
         /// Disable shop OmniUI scripts + localization translators on a cloned Buy/SELECT so
@@ -5117,55 +4402,6 @@ namespace TraitLocker.Patches
         }
 
 
-        /// <summary>P3 — zero preferred widths on Buy clone tree; cell remains sole width owner.</summary>
-        private static void ApplyP3HarderBuyCloneNeutralize(GameObject pickCell, int rowIndex)
-        {
-            if (pickCell == null)
-                return;
-            try
-            {
-                Transform btn = pickCell.transform.Find("TL_PickBtn_SoulClone");
-                if (btn == null)
-                {
-                    for (int i = 0; i < pickCell.transform.childCount; i++)
-                    {
-                        Transform ch = pickCell.transform.GetChild(i);
-                        if (ch != null && (ch.name ?? "").IndexOf("PickBtn", StringComparison.OrdinalIgnoreCase) >= 0)
-                        {
-                            btn = ch;
-                            break;
-                        }
-                    }
-                }
-                if (btn == null)
-                    return;
-
-                LayoutElement[] les = btn.GetComponentsInChildren<LayoutElement>(true);
-                for (int i = 0; i < les.Length; i++)
-                {
-                    LayoutElement le = les[i];
-                    if (le == null) continue;
-                    le.preferredWidth = 0f;
-                    le.preferredHeight = -1f;
-                    le.flexibleWidth = 0f;
-                    le.minWidth = 0f;
-                    le.ignoreLayout = true;
-                }
-
-                ContentSizeFitter[] csfs = btn.GetComponentsInChildren<ContentSizeFitter>(true);
-                for (int i = 0; i < csfs.Length; i++)
-                {
-                    if (csfs[i] == null) continue;
-                    csfs[i].horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
-                    csfs[i].enabled = false;
-                }
-
-            }
-            catch (Exception ex)
-            {
-                Plugin.Log?.LogWarning($"{PlayerCardLogTag} p3 #{rowIndex} FAIL {ex.Message}");
-            }
-        }
 
         /// <summary>
         /// Stretch each split row to parent content width and rebuild its HLG only
@@ -5442,29 +4678,6 @@ namespace TraitLocker.Patches
                 le.ignoreLayout = false;
         }
 
-        private static void HarvestDisplayedTraitNames(Transform root, HashSet<string> into)
-        {
-            if (root == null || into == null)
-                return;
-            TMP_Text[] tmps = root.GetComponentsInChildren<TMP_Text>(true);
-            for (int i = 0; i < tmps.Length; i++)
-            {
-                TMP_Text tmp = tmps[i];
-                if (tmp == null)
-                    continue;
-                string tn = tmp.gameObject.name ?? "";
-                string text = SanitizeRichText(tmp.text ?? string.Empty).Trim();
-                if (string.IsNullOrEmpty(text) || text.Length > 64)
-                    continue;
-                bool titleLike = tn.IndexOf("Title", StringComparison.OrdinalIgnoreCase) >= 0
-                    || tn.IndexOf("Name", StringComparison.OrdinalIgnoreCase) >= 0
-                    || (tn.IndexOf("Trait", StringComparison.OrdinalIgnoreCase) >= 0
-                        && tn.IndexOf("Desc", StringComparison.OrdinalIgnoreCase) < 0);
-                if (!titleLike && i > 0)
-                    continue;
-                into.Add(text);
-            }
-        }
 
         private static string SummarizeEntryTitle(Transform root)
         {
@@ -5515,28 +4728,6 @@ namespace TraitLocker.Patches
             return false;
         }
 
-        private static bool IsTraitInShownNames(TraitType trait, HashSet<string> shownNames)
-        {
-            if (shownNames == null || shownNames.Count == 0)
-                return false;
-            string name = SanitizeRichText(TraitCatalog.GetDisplayName(trait)).Trim();
-            if (!string.IsNullOrEmpty(name) && shownNames.Contains(name))
-                return true;
-            if (shownNames.Contains(trait.ToString()))
-                return true;
-            // Live titles sometimes include "Contrarian • Gold +55%" — substring match.
-            if (!string.IsNullOrEmpty(name))
-            {
-                foreach (string s in shownNames)
-                {
-                    if (string.IsNullOrEmpty(s))
-                        continue;
-                    if (s.IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0)
-                        return true;
-                }
-            }
-            return false;
-        }
 
         /// <summary>
         /// PlayerCard rebuild rows (catalog order — not shuffled).
@@ -5570,113 +4761,17 @@ namespace TraitLocker.Patches
             return result;
         }
 
-        private static List<TraitType> PickTraitListForRebuild(HashSet<string> shownNames, int count)
-        {
-            var result = new List<TraitType>(count);
-            IReadOnlyList<TraitType> all = TraitCatalog.GetSelectableTraits();
-            if (all == null || all.Count == 0 || count <= 0)
-                return result;
 
-            var pool = new List<TraitType>(all.Count);
-            var novels = new List<TraitType>();
-            for (int i = 0; i < all.Count; i++)
-            {
-                TraitType t = all[i];
-                if (t == TraitType.None)
-                    continue;
-                pool.Add(t);
-                if (!IsTraitInShownNames(t, shownNames))
-                    novels.Add(t);
-            }
-
-            // Shuffle pool.
-            for (int i = pool.Count - 1; i > 0; i--)
-            {
-                int j = Rng.Next(i + 1);
-                TraitType tmp = pool[i];
-                pool[i] = pool[j];
-                pool[j] = tmp;
-            }
-
-            // Ensure first slot is a novel when available.
-            if (novels.Count > 0)
-            {
-                TraitType novel = novels[Rng.Next(novels.Count)];
-                result.Add(novel);
-                pool.Remove(novel);
-            }
-
-            for (int i = 0; i < pool.Count && result.Count < count; i++)
-            {
-                if (result.Contains(pool[i]))
-                    continue;
-                result.Add(pool[i]);
-            }
-
-            // If still short (tiny catalog), wrap.
-            for (int i = 0; result.Count < count && pool.Count > 0; i++)
-                result.Add(pool[i % pool.Count]);
-
-            return result;
-        }
-
-        private static List<TraitType> PickNovelTraits(HashSet<string> shownNames, int count)
-        {
-            var result = new List<TraitType>(count);
-            IReadOnlyList<TraitType> all = TraitCatalog.GetSelectableTraits();
-            if (all == null || all.Count == 0)
-                return result;
-
-            var pool = new List<TraitType>();
-            for (int i = 0; i < all.Count; i++)
-            {
-                TraitType t = all[i];
-                if (t == TraitType.None)
-                    continue;
-                string name = SanitizeRichText(TraitCatalog.GetDisplayName(t)).Trim();
-                if (shownNames != null && shownNames.Contains(name))
-                    continue;
-                // Also skip enum ToString matches.
-                if (shownNames != null && shownNames.Contains(t.ToString()))
-                    continue;
-                pool.Add(t);
-            }
-
-            if (pool.Count == 0)
-                return result;
-
-            for (int i = pool.Count - 1; i > 0; i--)
-            {
-                int j = Rng.Next(i + 1);
-                TraitType tmp = pool[i];
-                pool[i] = pool[j];
-                pool[j] = tmp;
-            }
-
-            int n = Math.Min(Math.Max(1, count), pool.Count);
-            for (int i = 0; i < n; i++)
-                result.Add(pool[i]);
-            return result;
-        }
 
         /// <summary>
         /// Paint one Trait Entry clone via entry fields m_titleText / m_descriptionText / m_icon
         /// (no TraitType on component — UpdateCard only refreshes slot). Sidecart re-applies after wipe.
         /// 1.0.88: also paints None/Random sentinel rows (Kind + sprite-name icons).
         /// </summary>
-        private static bool PaintTraitEntryRow(
-            GameObject clone,
-            TraitPickerOption opt,
-            out string detail,
-            out bool iconPainted)
+        private static void PaintTraitEntryRow(GameObject clone, TraitPickerOption opt)
         {
-            detail = "";
-            iconPainted = false;
             if (clone == null)
-            {
-                detail = "clone=null";
-                return false;
-            }
+                return;
 
             TraitType trait = opt.Kind == TraitPickerKind.Trait ? opt.Trait : TraitType.None;
 
@@ -5696,48 +4791,20 @@ namespace TraitLocker.Patches
                 CloneIconNameById.Remove(id);
 
             Component entry = FindPlayerCardEntryComponent(clone);
-            var sb = new StringBuilder(120);
-            sb.Append(" kind=").Append(opt.Kind);
-
+            bool iconPainted = false;
             if (entry != null)
             {
-                iconPainted = PaintEntryFields(entry, expectTitle, expectDesc, trait, sb);
+                iconPainted = PaintEntryFields(entry, expectTitle, expectDesc, trait, null);
+                PaintTraitEntryClone(clone.transform, expectTitle, expectDesc);
             }
             else
             {
-                sb.Append(" entryComp=missing");
                 PaintTraitEntryClone(clone.transform, expectTitle, expectDesc);
-                iconPainted = TryPaintOptionIcon(clone.transform, opt);
             }
 
-            PaintTraitEntryClone(clone.transform, expectTitle, expectDesc);
             if (!iconPainted)
-                iconPainted = TryPaintOptionIcon(clone.transform, opt);
-
-            // Sentinels: PaintEntryFields skips TraitType.None icons — force sprite-name paint.
-            if (!iconPainted && opt.IsSentinel)
-                iconPainted = TryPaintOptionIcon(clone.transform, opt);
-
-            string shown = SummarizeEntryTitle(clone.transform);
-            bool ok = TitlesMatch(shown, SanitizeRichText(expectTitle).Trim());
-            sb.Append(" icon=").Append(iconPainted ? "ok" : "FAIL")
-                .Append(" shown='").Append(Trim(shown, 40)).Append("'")
-                .Append(" expect='").Append(Trim(expectTitle, 40)).Append("'");
-            detail = sb.ToString();
-
-            return ok;
+                TryPaintOptionIcon(clone.transform, opt);
         }
-
-        /// <summary>Legacy TraitType overload — wraps concrete trait option.</summary>
-        private static bool PaintTraitEntryRow(
-            GameObject clone,
-            TraitType trait,
-            out string detail,
-            out bool iconPainted)
-        {
-            return PaintTraitEntryRow(clone, TraitPickerOption.ForTrait(trait), out detail, out iconPainted);
-        }
-
 
         private static bool TryPaintOptionIcon(Transform root, TraitPickerOption opt)
         {
@@ -5851,12 +4918,6 @@ namespace TraitLocker.Patches
             return false;
         }
 
-        /// <summary>Legacy wrapper used by older call sites.</summary>
-        private static bool BindAndPaintNovel(GameObject clone, TraitType trait, out string detail)
-        {
-            bool icon;
-            return PaintTraitEntryRow(clone, trait, out detail, out icon);
-        }
 
         /// <summary>
         /// Set m_titleText / m_descriptionText / m_icon on PlayerCardRightPageEntry directly.
@@ -6074,332 +5135,11 @@ namespace TraitLocker.Patches
             return go.GetComponent("PlayerCardRightPageEntry") as Component;
         }
 
-        /// <summary>Legacy name — forwards to broaden bind.</summary>
-        private static int TrySetTraitTypeFields(Component entry, TraitType trait, StringBuilder log)
-        {
-            return TryBindTraitUpstream(entry, trait, log);
-        }
 
-        /// <summary>
-        /// Soul-Shop-style rebind: set TraitType / TraitData / trait-named enum/int / LocID-ish
-        /// fields on the entry (and writable props). Returns count of successful sets.
-        /// </summary>
-        private static int TryBindTraitUpstream(Component entry, TraitType trait, StringBuilder log)
-        {
-            if (entry == null)
-                return 0;
-            int set = 0;
-            try
-            {
-                Type t = entry.GetType();
-                TraitData data = null;
-                try { data = TraitLibrary.GetTraitData(trait); }
-                catch { data = null; }
 
-                FieldInfo[] fields = t.GetFields(
-                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-                for (int i = 0; i < fields.Length; i++)
-                {
-                    FieldInfo f = fields[i];
-                    if (f == null)
-                        continue;
-                    string fn = f.Name ?? "";
 
-                    if (f.FieldType == typeof(TraitType))
-                    {
-                        f.SetValue(entry, trait);
-                        set++;
-                        if (log != null)
-                            log.Append(' ').Append(fn).Append("=TraitType");
-                        continue;
-                    }
 
-                    if (data != null
-                        && (f.FieldType.Name.IndexOf("TraitData", StringComparison.OrdinalIgnoreCase) >= 0
-                            || f.FieldType.Name.IndexOf("BaseTrait", StringComparison.OrdinalIgnoreCase) >= 0
-                            || (fn.IndexOf("Trait", StringComparison.OrdinalIgnoreCase) >= 0
-                                && typeof(UnityEngine.Object).IsAssignableFrom(f.FieldType)
-                                && f.FieldType.IsInstanceOfType(data))))
-                    {
-                        try
-                        {
-                            if (f.FieldType.IsInstanceOfType(data))
-                            {
-                                f.SetValue(entry, data);
-                                set++;
-                                if (log != null)
-                                    log.Append(' ').Append(fn).Append("=TraitData");
-                            }
-                        }
-                        catch
-                        {
-                            // skip
-                        }
-                    }
 
-                    if ((fn.IndexOf("Trait", StringComparison.OrdinalIgnoreCase) >= 0
-                            || fn.IndexOf("m_trait", StringComparison.OrdinalIgnoreCase) >= 0)
-                        && (f.FieldType == typeof(int) || f.FieldType.IsEnum))
-                    {
-                        try
-                        {
-                            if (f.FieldType == typeof(int))
-                                f.SetValue(entry, (int)trait);
-                            else
-                                f.SetValue(entry, Enum.ToObject(f.FieldType, (int)trait));
-                            set++;
-                            if (log != null)
-                                log.Append(' ').Append(fn).Append("=enum/int");
-                        }
-                        catch
-                        {
-                            // skip
-                        }
-                    }
-
-                    if (f.FieldType == typeof(string)
-                        && (fn.IndexOf("Loc", StringComparison.OrdinalIgnoreCase) >= 0
-                            || fn.IndexOf("Title", StringComparison.OrdinalIgnoreCase) >= 0
-                            || fn.IndexOf("Trait", StringComparison.OrdinalIgnoreCase) >= 0))
-                    {
-                        string key = TryGetTraitTitleLocKey(trait);
-                        if (!string.IsNullOrEmpty(key))
-                        {
-                            try
-                            {
-                                f.SetValue(entry, key);
-                                set++;
-                                if (log != null)
-                                    log.Append(' ').Append(fn).Append("=locKey");
-                            }
-                            catch
-                            {
-                                // skip
-                            }
-                        }
-                    }
-                }
-
-                PropertyInfo[] props = t.GetProperties(
-                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-                for (int i = 0; i < props.Length; i++)
-                {
-                    PropertyInfo p = props[i];
-                    if (p == null || !p.CanWrite || p.GetIndexParameters().Length > 0)
-                        continue;
-                    string pn = p.Name ?? "";
-                    try
-                    {
-                        if (p.PropertyType == typeof(TraitType))
-                        {
-                            p.SetValue(entry, trait, null);
-                            set++;
-                            if (log != null)
-                                log.Append(" prop:").Append(pn);
-                        }
-                        else if (p.PropertyType.IsEnum
-                            && pn.IndexOf("Trait", StringComparison.OrdinalIgnoreCase) >= 0)
-                        {
-                            p.SetValue(entry, Enum.ToObject(p.PropertyType, (int)trait), null);
-                            set++;
-                            if (log != null)
-                                log.Append(" prop:").Append(pn).Append("=enum");
-                        }
-                        else if (data != null && p.PropertyType.IsInstanceOfType(data))
-                        {
-                            p.SetValue(entry, data, null);
-                            set++;
-                            if (log != null)
-                                log.Append(" prop:").Append(pn).Append("=TraitData");
-                        }
-                    }
-                    catch
-                    {
-                        // skip
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                if (log != null)
-                    log.Append(" setEx=").Append(ex.Message);
-            }
-
-            return set;
-        }
-
-        private static int TryInvokeTraitBindMethods(Component entry, TraitType trait, StringBuilder log)
-        {
-            if (entry == null)
-                return 0;
-            int hit = 0;
-            try
-            {
-                Type t = entry.GetType();
-                TraitData data = null;
-                try { data = TraitLibrary.GetTraitData(trait); }
-                catch { data = null; }
-
-                MethodInfo[] methods = t.GetMethods(
-                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-                for (int i = 0; i < methods.Length; i++)
-                {
-                    MethodInfo m = methods[i];
-                    if (m == null || m.IsSpecialName)
-                        continue;
-                    string mn = m.Name ?? "";
-                    if (mn.IndexOf("SetTrait", StringComparison.OrdinalIgnoreCase) < 0
-                        && mn.IndexOf("Initialize", StringComparison.OrdinalIgnoreCase) < 0
-                        && mn != "Set"
-                        && mn.IndexOf("Bind", StringComparison.OrdinalIgnoreCase) < 0
-                        && mn.IndexOf("ApplyTrait", StringComparison.OrdinalIgnoreCase) < 0
-                        && mn.IndexOf("Refresh", StringComparison.OrdinalIgnoreCase) < 0)
-                        continue;
-                    if (string.Equals(mn, "UpdateCard", StringComparison.Ordinal))
-                        continue;
-
-                    ParameterInfo[] ps = m.GetParameters();
-                    object[] args = null;
-                    if (ps.Length == 1 && ps[0].ParameterType == typeof(TraitType))
-                        args = new object[] { trait };
-                    else if (ps.Length == 1 && data != null && ps[0].ParameterType.IsInstanceOfType(data))
-                        args = new object[] { data };
-                    else if (ps.Length == 1 && ps[0].ParameterType == typeof(int))
-                        args = new object[] { (int)trait };
-                    else if (ps.Length == 0
-                        && (mn.IndexOf("Trait", StringComparison.OrdinalIgnoreCase) >= 0
-                            || mn.IndexOf("Refresh", StringComparison.OrdinalIgnoreCase) >= 0))
-                        args = new object[0];
-                    else
-                        continue;
-
-                    try
-                    {
-                        _suppressPlayerCardPostfix = true;
-                        m.Invoke(entry, args);
-                        hit++;
-                        if (log != null)
-                            log.Append(" method:").Append(mn).Append('(').Append(ps.Length).Append(')');
-                    }
-                    catch (Exception ex)
-                    {
-                        if (log != null)
-                            log.Append(" methodFail:").Append(mn).Append('=').Append(ex.GetType().Name);
-                    }
-                    finally
-                    {
-                        _suppressPlayerCardPostfix = false;
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                if (log != null)
-                    log.Append(" methodEx=").Append(ex.Message);
-            }
-
-            return hit;
-        }
-
-        private static int TryBindTraitOnChildren(GameObject clone, TraitType trait, StringBuilder log)
-        {
-            if (clone == null)
-                return 0;
-            int set = 0;
-            try
-            {
-                Component[] comps = clone.GetComponentsInChildren<Component>(true);
-                for (int i = 0; i < comps.Length; i++)
-                {
-                    Component c = comps[i];
-                    if (c == null || c is Transform || c is RectTransform || c is TMP_Text || c is Image)
-                        continue;
-                    string cn = c.GetType().Name ?? "";
-                    if (cn.IndexOf("Loc", StringComparison.OrdinalIgnoreCase) < 0
-                        && cn.IndexOf("Trait", StringComparison.OrdinalIgnoreCase) < 0
-                        && cn.IndexOf("Entry", StringComparison.OrdinalIgnoreCase) < 0
-                        && cn.IndexOf("Icon", StringComparison.OrdinalIgnoreCase) < 0)
-                        continue;
-                    int n = TryBindTraitUpstream(c, trait, null);
-                    if (n > 0)
-                    {
-                        set += n;
-                        if (log != null)
-                            log.Append(" child:").Append(cn).Append('+').Append(n);
-                    }
-
-                    int mh = TryInvokeTraitBindMethods(c, trait, null);
-                    if (mh > 0)
-                    {
-                        set += mh;
-                        if (log != null)
-                            log.Append(" childMethod:").Append(cn).Append('+').Append(mh);
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                if (log != null)
-                    log.Append(" childEx=").Append(ex.Message);
-            }
-
-            return set;
-        }
-
-        private static string TryGetTraitTitleLocKey(TraitType trait)
-        {
-            try
-            {
-                TraitData data = TraitLibrary.GetTraitData(trait);
-                if (data == null)
-                    return null;
-                string[] names = { "Title", "TitleLocID", "Name", "m_title", "m_titleLocID" };
-                for (int i = 0; i < names.Length; i++)
-                {
-                    FieldInfo f = AccessTools.Field(data.GetType(), names[i]);
-                    string s = f?.GetValue(data) as string;
-                    if (!string.IsNullOrEmpty(s))
-                        return s;
-                }
-
-                MethodInfo mi = AccessTools.Method(data.GetType(), "GetTraitTitleLocID");
-                if (mi != null)
-                    return mi.Invoke(data, null) as string;
-            }
-            catch
-            {
-                // ignore
-            }
-
-            return null;
-        }
-
-        private static TraitType TryReadTraitTypeFromEntry(GameObject go)
-        {
-            Component entry = FindPlayerCardEntryComponent(go);
-            if (entry == null)
-                return TraitType.None;
-            try
-            {
-                FieldInfo[] fields = entry.GetType().GetFields(
-                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-                for (int i = 0; i < fields.Length; i++)
-                {
-                    FieldInfo f = fields[i];
-                    if (f == null || f.FieldType != typeof(TraitType))
-                        continue;
-                    object val = f.GetValue(entry);
-                    if (val is TraitType tt && tt != TraitType.None)
-                        return tt;
-                }
-            }
-            catch
-            {
-                // ignore
-            }
-
-            return TraitType.None;
-        }
 
         private static void PaintTraitEntryClone(Transform root, string title, string desc)
         {
@@ -6646,27 +5386,6 @@ namespace TraitLocker.Patches
             return tok.Trim();
         }
 
-        private static string SummarizeEntryDesc(Transform root)
-        {
-            if (root == null)
-                return string.Empty;
-            TMP_Text[] tmps = root.GetComponentsInChildren<TMP_Text>(true);
-            for (int i = 0; i < tmps.Length; i++)
-            {
-                TMP_Text tmp = tmps[i];
-                if (tmp == null)
-                    continue;
-                string tn = tmp.gameObject.name ?? "";
-                if (tn.IndexOf("Desc", StringComparison.OrdinalIgnoreCase) < 0
-                    && tn.IndexOf("Description", StringComparison.OrdinalIgnoreCase) < 0
-                    && tn.IndexOf("Flavor", StringComparison.OrdinalIgnoreCase) < 0
-                    && tn.IndexOf("Body", StringComparison.OrdinalIgnoreCase) < 0)
-                    continue;
-                return SanitizeRichText(tmp.text ?? string.Empty).Trim();
-            }
-
-            return string.Empty;
-        }
 
 
 
@@ -7025,20 +5744,6 @@ namespace TraitLocker.Patches
             }
         }
 
-        private static bool TrySampleLiveSelectedSoulBuyTextColor(out Color selectedTextColor)
-        {
-            selectedTextColor = _soulTextColorsCached
-                ? _cachedSoulSelTxt
-                : SoulPickTextFallback;
-            Color unselImg, unselTxt, selTxt;
-            string mech;
-            if (TrySampleSoulBuySelectTextColorsLive(out unselImg, out unselTxt, out selTxt, out mech))
-            {
-                selectedTextColor = selTxt;
-                return true;
-            }
-            return _soulTextColorsCached;
-        }
 
         /// <summary>
         /// 1.0.77: Apply hardcoded <c>centerIcon</c> on + <c>centerTitleDesc</c> mid-on to every
@@ -7052,8 +5757,6 @@ namespace TraitLocker.Patches
                 return;
             try
             {
-                bool centerIcon = PlayerCardUiConfig.HardcodedCenterIcon;
-                bool centerTitleDesc = PlayerCardUiConfig.HardcodedCenterTitleDesc;
                 int rows = 0;
                 for (int i = 0; i < container.childCount; i++)
                 {
@@ -7088,8 +5791,8 @@ namespace TraitLocker.Patches
                         continue;
 
                     // 1.0.76/77: mid-pin Icon root (not Sprite child); centerIcon hardcoded on.
-                    ApplyCenterIconOnEntry(entry, left, wrap, centerIcon);
-                    ApplyCenterTitleDescOnEntry(entry, left, centerTitleDesc);
+                    ApplyCenterIconOnEntry(entry, left, wrap);
+                    ApplyCenterTitleDescOnEntry(entry, left);
                 }
 
             }
@@ -7115,23 +5818,6 @@ namespace TraitLocker.Patches
             return g;
         }
 
-        private static void RestoreOrigRtGeo(RectTransform rt, OrigRtGeo g)
-        {
-            if (rt == null || !g.Valid)
-                return;
-            rt.anchorMin = g.AnchorMin;
-            rt.anchorMax = g.AnchorMax;
-            rt.pivot = g.Pivot;
-            rt.sizeDelta = g.SizeDelta;
-            rt.anchoredPosition = g.AnchoredPos;
-            // Prefer sizeDelta/anchoredPos restore; offsets follow when stretch anchors used.
-            if (Mathf.Abs(g.AnchorMax.x - g.AnchorMin.x) > 0.001f
-                || Mathf.Abs(g.AnchorMax.y - g.AnchorMin.y) > 0.001f)
-            {
-                rt.offsetMin = g.OffsetMin;
-                rt.offsetMax = g.OffsetMax;
-            }
-        }
 
         /// <summary>
         /// 1.0.76: resolve the Trait Entry <c>Icon</c> root (parent of BG/Sprite/Frame).
@@ -7161,11 +5847,10 @@ namespace TraitLocker.Patches
             return spriteOrIcon;
         }
 
-        private static void ApplyCenterIconOnEntry(Transform entry, Transform leftChrome, Transform wrap, bool center)
+        private static void ApplyCenterIconOnEntry(Transform entry, Transform leftChrome, Transform wrap)
         {
             if (entry == null)
                 return;
-            // 1.0.76: mid-pin Icon root (BG/Sprite/Frame chrome), not the Sprite child.
             Transform iconT = FindTraitIconRootTransform(entry);
             if (iconT == null)
                 return;
@@ -7180,19 +5865,9 @@ namespace TraitLocker.Patches
                 OrigIconGeoById[id] = orig;
             }
 
-            if (!center)
-            {
-                RestoreOrigRtGeo(rt, orig);
-                return;
-            }
-
-            // Center Icon root against full left chrome / row height. Prefer left chrome stretch mid;
-            // fall back to entry then wrap. Reapplied after ExpandSplitRowVerticalHeightFromTmp.
             var leftRt = leftChrome as RectTransform
                 ?? (leftChrome != null ? leftChrome.GetComponent<RectTransform>() : null);
             var entryRt = entry as RectTransform ?? entry.GetComponent<RectTransform>();
-            var wrapRt = wrap as RectTransform ?? (wrap != null ? wrap.GetComponent<RectTransform>() : null);
-            RectTransform refRt = leftRt != null ? leftRt : (entryRt != null ? entryRt : wrapRt);
 
             float w = rt.rect.width > 1f ? rt.rect.width : (orig.SizeDelta.x > 1f ? orig.SizeDelta.x : 64f);
             float h = rt.rect.height > 1f ? rt.rect.height : (orig.SizeDelta.y > 1f ? orig.SizeDelta.y : 64f);
@@ -7224,11 +5899,9 @@ namespace TraitLocker.Patches
                 rt.sizeDelta = new Vector2(w, h);
                 rt.anchoredPosition = new Vector2(x, 0f);
             }
-
-            _ = refRt; // retained for future world-space mid convert if needed
         }
 
-        private static void ApplyCenterTitleDescOnEntry(Transform entry, Transform leftSlot, bool center)
+        private static void ApplyCenterTitleDescOnEntry(Transform entry, Transform leftSlot)
         {
             if (entry == null)
                 return;
@@ -7248,8 +5921,6 @@ namespace TraitLocker.Patches
                     orig = CaptureOrigRtGeo(titleRt);
                     OrigTitleGeoById[id] = orig;
                 }
-                if (!center)
-                    RestoreOrigRtGeo(titleRt, orig);
             }
             if (descRt != null)
             {
@@ -7260,12 +5931,7 @@ namespace TraitLocker.Patches
                     orig = CaptureOrigRtGeo(descRt);
                     OrigDescGeoById[id] = orig;
                 }
-                if (!center)
-                    RestoreOrigRtGeo(descRt, orig);
             }
-
-            if (!center)
-                return;
 
             // Center the title+desc block as a unit inside the left slot / entry.
             var slotRt = (leftSlot as RectTransform) ?? (leftSlot != null ? leftSlot.GetComponent<RectTransform>() : null);
@@ -7830,10 +6496,7 @@ namespace TraitLocker.Patches
             return best;
         }
 
-        /// <summary>
-        /// 1.0.145.1: TL-513 prune deleted these helpers but FindPlayerCardRoot still calls
-        /// FindTraitsRegion — restore from 1.0.143 so local compile succeeds.
-        /// </summary>
+        /// <summary>True when the transform name is Traits.</summary>
         private static bool IsTraitsNamedTransform(Transform t)
         {
             if (t == null)
@@ -7951,21 +6614,6 @@ namespace TraitLocker.Patches
         }
 
 
-        private static Transform FindCommonAncestor(Transform a, Transform b)
-        {
-            if (a == null || b == null)
-                return null;
-            var seen = new HashSet<Transform>();
-            for (Transform t = a; t != null; t = t.parent)
-                seen.Add(t);
-            for (Transform t = b; t != null; t = t.parent)
-            {
-                if (seen.Contains(t))
-                    return t;
-            }
-
-            return null;
-        }
 
         private static Transform FindChildByName(Transform root, string name)
         {
@@ -7983,59 +6631,7 @@ namespace TraitLocker.Patches
             return null;
         }
 
-        private static Component FindFirstComponent(Type type, bool preferActive)
-        {
-            try
-            {
-                Array all = FindAllOfType(type);
-                if (all == null)
-                    return null;
-                Component fallback = null;
-                for (int i = 0; i < all.Length; i++)
-                {
-                    var c = all.GetValue(i) as Component;
-                    if (c == null || c.gameObject == null)
-                        continue;
-                    if (preferActive && c.gameObject.activeInHierarchy)
-                        return c;
-                    if (fallback == null)
-                        fallback = c;
-                }
 
-                return preferActive ? null : fallback;
-            }
-            catch
-            {
-                return null;
-            }
-        }
-
-        private static Array FindAllOfType(Type type)
-        {
-            try
-            {
-                MethodInfo mi = AccessTools.Method(typeof(UnityEngine.Object), "FindObjectsOfType", new[] { typeof(Type) });
-                if (mi != null)
-                    return mi.Invoke(null, new object[] { type }) as Array;
-            }
-            catch
-            {
-                // ignore
-            }
-
-            try
-            {
-                MethodInfo mi = typeof(UnityEngine.Resources).GetMethod("FindObjectsOfTypeAll", new[] { typeof(Type) });
-                if (mi != null)
-                    return mi.Invoke(null, new object[] { type }) as Array;
-            }
-            catch
-            {
-                // ignore
-            }
-
-            return null;
-        }
 
         private static string BuildPath(Transform t)
         {

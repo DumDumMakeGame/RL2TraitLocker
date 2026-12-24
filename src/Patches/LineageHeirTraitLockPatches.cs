@@ -145,7 +145,7 @@ namespace TraitLocker.Patches
                 _insideUpdateSelected = true;
                 try
                 {
-                    ApplyToRightmost(__instance, "UpdateSelectedCharacter.Prefix", refreshGold: false);
+                    ApplyToRightmost(__instance, "UpdateSelectedCharacter.Prefix");
                 }
                 finally
                 {
@@ -257,8 +257,7 @@ namespace TraitLocker.Patches
 
         internal static void ApplyToRightmost(
             LineageWindowController controller,
-            string reason,
-            bool refreshGold)
+            string reason)
         {
             if (controller == null || _applyingLock)
                 return;
@@ -267,7 +266,6 @@ namespace TraitLocker.Patches
             try
             {
                 var dataField = AccessTools.Field(typeof(LineageWindowController), "m_characterDataArray");
-                var goldField = AccessTools.Field(typeof(LineageWindowController), "m_goldFlags");
                 var data = dataField?.GetValue(controller) as CharacterData[];
                 if (data == null || data.Length == 0)
                     return;
@@ -275,9 +273,6 @@ namespace TraitLocker.Patches
                 int rightmost = data.Length - 1;
                 CharacterData character = data[rightmost];
                 ForceTraits(character, reason);
-
-                if (refreshGold)
-                    RefreshGoldFlag(controller, goldField, character, rightmost);
             }
             catch (Exception ex)
             {
@@ -289,27 +284,5 @@ namespace TraitLocker.Patches
             }
         }
 
-        private static void RefreshGoldFlag(
-            LineageWindowController controller,
-            FieldInfo goldField,
-            CharacterData character,
-            int rightmost)
-        {
-            try
-            {
-                var flags = goldField?.GetValue(controller) as LineageGoldFlagController[];
-                if (flags == null || rightmost < 0 || rightmost >= flags.Length || flags[rightmost] == null)
-                    return;
-
-                float gold =
-                    TraitManager.GetActualTraitGoldGain(character.TraitOne) +
-                    TraitManager.GetActualTraitGoldGain(character.TraitTwo);
-                flags[rightmost].SetGoldGain(gold);
-            }
-            catch (Exception ex)
-            {
-                Plugin.Log?.LogWarning($"RefreshGoldFlag failed: {ex.Message}");
-            }
-        }
     }
 }

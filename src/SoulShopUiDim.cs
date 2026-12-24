@@ -9,15 +9,9 @@ using UnityEngine.UI;
 namespace TraitLocker
 {
     /// <summary>
-    /// 1.0.152 TL-557: Dim Soul Shop UI by multiplying each CanvasRenderer color under
-    /// WindowCanvas (mul≈0.45). Leaves Graphic.color and TMP_Text.color unchanged.
-    /// NOT an overlay Image. Auto on picker open with duration
-    /// <see cref="DefaultDimTweenDuration"/> (TL-564 locked 0.5) via RL2
-    /// <c>TweenManager.TweenTo_UnscaledTime</c>
-    /// on <see cref="DimTweenDriver.Progress"/> (Quad.EaseInOut). Tick is gate-only —
-    /// Color.Lerp Tick write path retired. Instant if dur≤0 or TM miss (FB-078).
-    /// ColorTint overwrite while picker open falls back to Graphic/TMP color for that
-    /// button only (FB-089). Tag [UIDIM].
+    /// Dim Soul Shop UI by multiplying each CanvasRenderer color under WindowCanvas.
+    /// Leaves Graphic.color and TMP_Text.color unchanged unless ColorTint overwrites a button.
+    /// Duration is locked at 0.5. TweenManager miss uses the instant path. Tag [UIDIM].
     /// </summary>
     internal static class SoulShopUiDim
     {
@@ -63,6 +57,7 @@ namespace TraitLocker
         private static readonly List<TMP_Text> _stashTmps = new List<TMP_Text>(256);
         private static readonly List<Color> _stashTmpColors = new List<Color>(256);
         private static readonly List<Selectable> _colorTintSelectables = new List<Selectable>(64);
+        private static readonly List<int> _colorTintRendererIndex = new List<int>(64);
 
         private static TweenKind _tweenKind = TweenKind.None;
         private static float _tweenStart;
@@ -72,14 +67,10 @@ namespace TraitLocker
         private static bool _usingTweenManager;
         private static int _colorTintFallbackN;
 
-        public static bool IsDimApplied => _dimApplied;
-
         public static void Bind(ConfigFile config)
         {
             if (config == null)
                 return;
-            // TL-564: DimTweenDuration knob removed — duration locked at 0.5.
-            // TL-628: leftover Bind duration boot log removed.
         }
 
         public static void ApplyDim(string reason)
@@ -122,12 +113,6 @@ namespace TraitLocker
                 _driver.Progress = 0f;
                 MaybeActivateColorTintFallback();
 
-                if (dur <= 0.0001f)
-                {
-                    InstantToDim(reason);
-                    return;
-                }
-
                 bool started = Rl2TweenUtil.TryTweenToUnscaled(
                     _driver, dur, DimTweenId, "Progress", 1f);
                 if (!started)
@@ -163,12 +148,6 @@ namespace TraitLocker
                 _tweenStart = Time.unscaledTime;
                 _tweenKind = TweenKind.ToRestore;
                 _usingTweenManager = false;
-
-                if (dur <= 0.0001f)
-                {
-                    InstantToRestore(reason);
-                    return;
-                }
 
                 float from = Mathf.Clamp01(_driver.Progress);
                 if (from <= 0.0001f && _dimApplied)
@@ -212,7 +191,7 @@ namespace TraitLocker
             {
                 float dur = _tweenDur;
                 float gate = dur + 0.05f; // small tail so last TM write lands
-                if (dur <= 0.0001f || Time.unscaledTime - _tweenStart >= gate)
+                if (Time.unscaledTime - _tweenStart >= gate)
                 {
                     if (_tweenKind == TweenKind.ToRestore)
                     {
@@ -385,6 +364,7 @@ namespace TraitLocker
             _rendererFallback.Clear();
             _stashRendererColors.Clear();
             _colorTintSelectables.Clear();
+            _colorTintRendererIndex.Clear();
             CollectRenderers(wc);
             CollectColorTintSelectables(wc);
             return true;
@@ -418,6 +398,11 @@ namespace TraitLocker
                 if (s.transition != Selectable.Transition.ColorTint)
                     continue;
                 _colorTintSelectables.Add(s);
+                int idx = -1;
+                Graphic tg = s.targetGraphic;
+                if (tg != null && !tg.Equals(null))
+                    idx = IndexOfRenderer(tg.canvasRenderer);
+                _colorTintRendererIndex.Add(idx);
             }
         }
 
@@ -453,8 +438,8 @@ namespace TraitLocker
                 CanvasRenderer cr = tg.canvasRenderer;
                 if (cr == null || cr.Equals(null))
                     continue;
-                int idx = IndexOfRenderer(cr);
-                if (idx < 0)
+                int idx = s < _colorTintRendererIndex.Count ? _colorTintRendererIndex[s] : -1;
+                if (idx < 0 || idx >= _renderers.Count || !ReferenceEquals(_renderers[idx], cr))
                     continue;
                 if (idx < _rendererFallback.Count && _rendererFallback[idx])
                     continue;
@@ -601,31 +586,8 @@ namespace TraitLocker
 
         private static Transform FindChildByName(Transform root, string name)
         {
-            if (root == null || string.IsNullOrEmpty(name))
-                return null;
-            if (string.Equals(root.name, name, StringComparison.Ordinal))
-                return root;
-            Transform[] all = root.GetComponentsInChildren<Transform>(true);
-            for (int i = 0; i < all.Length; i++)
-            {
-                if (all[i] != null && string.Equals(all[i].name, name, StringComparison.Ordinal))
-                    return all[i];
-            }
-            return null;
+            return UnityUiUtil.FindNamed(root, name);
         }
 
-        private static string BuildPath(Transform t)
-        {
-            if (t == null)
-                return "(null)";
-            var sb = new StringBuilder();
-            for (Transform p = t; p != null; p = p.parent)
-            {
-                if (sb.Length > 0)
-                    sb.Insert(0, '/');
-                sb.Insert(0, p.name ?? "?");
-            }
-            return sb.ToString();
-        }
     }
 }

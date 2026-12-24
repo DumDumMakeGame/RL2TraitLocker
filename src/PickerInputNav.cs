@@ -9,28 +9,7 @@ using UnityEngine.UI;
 namespace TraitLocker
 {
     /// <summary>
-    /// 1.0.151: scroll ease locked 0.07s (ScrollEaseDuration knob removed); Rewired hold-repeat
-    /// always on (EnableRewiredHoldRepeat removed); TL-434 retarget probe deleted.
-    /// 1.0.137: TL-501 ScrollEaseDuration default 0.15 clamp; TL-503 [PICKNUDGE] deleted.
-    /// Keep TL-497 ScrollBarInput_RL off; TL-498 SplitRow flush;
-    /// TL-493 noTallMid + 1.0.134 padless.
-    /// 1.0.136: TL-497/498/499.
-    /// 1.0.131: TL-491 equals-norm Scrollbar.value allow (|value−SR.norm|≤0.0005 via
-    /// bar→SR map); delete TL-481 TickWheelScrollbarThumbSync. Keep TL-486 probes
-    /// (BEGIN/END) + TL-484 band + TL-479/480/472/471/469/463…. Tag [PICKINPUT].
-    /// 1.0.130: TL-484 per-entry [minNorm,maxNorm] bar band; TL-486 Opus wheel/thumb
-    /// diagnostic probes (default ON, BEGIN/END). Keep TL-481 Tick sync (probes only — no
-    /// equals-norm allow fix). Keep TL-479/480/472/471/469/463….
-    /// 1.0.129: TL-479 direction-only half-neighbor pad; TL-481 wheel→scrollbar thumb sync;
-    /// keep TL-472 slim + TL-471 pad amount + TL-469 + TL-463….
-    /// 1.0.128.1: TL-472 slim — mouse Submit is not Confirm (kbd/controller only →
-    /// TryActivateFocusedPick; mouse via OnPointerClick). Drop post-Confirm mouse skip +
-    /// mouseConfirmSkip helper/budget. Keep TL-471 half-neighbor pad + TL-469 warn clean.
-    /// 1.0.127 hold-hitch cuts on 1.0.126.1: TL-463 ForceUpdateCanvases open-only + open
-    /// bounds cache; TL-465 tween reflection/handle cache + skip double Stop; TL-466 drop
-    /// per-step GIC/ApplyHovered-all/ClearPickSelectedBg (paint prev+next; Select/Deselect);
-    /// TL-464 delete unused step logs; TL-459/461 hardcodes. Keep TL-450 two scroll methods
-    /// (Stop leaves bar; cancel-restart).
+    /// Picker keyboard, controller, and scroll input. Tag [PICKINPUT].
     /// </summary>
     internal static class PickerInputNav
     {
@@ -42,7 +21,6 @@ namespace TraitLocker
         private static bool _scrollBarInputRlDisabled;
 
         // TL-344/351/371: picker ScrollRect/Scrollbar key mute armed for open lifetime.
-        private static bool _pickerScrollKeyMuted;
         private static bool _barMovePatchInstalled;
         // --- TL-486: wheel-adjacent SR norm block budget (open probe fields deleted TL-518/F-7) ---
         /// <summary>Dedicated budget for blockSrNorm near OnScroll so open path can't silence wheel.</summary>
@@ -59,16 +37,12 @@ namespace TraitLocker
         private const string ScrollTweenId = "TL_PickerScroll";
         private const float ScrollEaseArriveEps = 0.0005f;
         private const float ScrollEaseMaxTail = 0.5f;
-        private static ScrollRect _easeSr;
         private static Scrollbar _easeBar;
         /// <summary>TL-465: returned Tween handle (native m_scrollTween style).</summary>
         private static object _easeTween;
         private static float _easeStart;
         private static float _easeTo;
         private static bool _easeActive;
-        /// <summary>True while picker scroll TweenManager ease is in flight.</summary>
-        public static bool IsScrollEaseActive => _easeActive;
-
         // TL-463/471: open-layout bounds + prefix tops for absFlush (ForceUpdate open-only).
         private struct OpenRowBounds
         {
@@ -95,7 +69,6 @@ namespace TraitLocker
         private static float _allContentH;
         private static float _allViewH;
         private static int _allListGen;
-        private static int _allShellGen;
         private static int _allScreenW;
         private static int _allScreenH;
         private static float _allScale;
@@ -287,7 +260,7 @@ namespace TraitLocker
 
         /// <summary>
         /// TL-395: write linked verticalScrollbar.value = 1 (top). Skip if no bar.
-        /// Used by PlayerCard open/finalize / inject paths (FB-003…005 retired).
+        /// Used by PlayerCard open/finalize / inject paths.
         /// </summary>
         public static int WriteScrollTopBarOnly(ScrollRect sr, string reason)
         {
@@ -594,6 +567,14 @@ namespace TraitLocker
         /// Cached Rewired player 0 + methods. One attempt per picker open while unresolved
         /// (FixNavAndSelectCurrent re-arms); never per frame.
         /// </summary>
+        internal static object TryGetRewiredPlayer()
+        {
+            if (_rwPlayer != null)
+                return _rwPlayer;
+            ResolveRewiredPlayer();
+            return _rwPlayer;
+        }
+
         private static bool TryResolveRewired()
         {
             if (_rwPlayer != null)
@@ -601,6 +582,11 @@ namespace TraitLocker
             if (_rwResolveTried)
                 return false;
             _rwResolveTried = true;
+            return ResolveRewiredPlayer();
+        }
+
+        private static bool ResolveRewiredPlayer()
+        {
             string miss = "";
             try
             {
@@ -918,7 +904,7 @@ namespace TraitLocker
 
                 // TL-442/450: Stop leaves live; tween live → absFlush.
                 // TL-464: deleted per-step scrollOnPick LogInfo (was unbudgeted hold flood).
-                int started = StartTweenManagerScroll(sr, bar, next, reason, quiet: true);
+                int started = StartTweenManagerScroll(bar, next);
                 return started > 0 ? 1 : 0;
             }
             catch (Exception ex)
@@ -1065,7 +1051,6 @@ namespace TraitLocker
             _allContentH = 0f;
             _allViewH = 0f;
             _allListGen = 0;
-            _allShellGen = 0;
             _allScreenW = 0;
             _allScreenH = 0;
             _allScale = 0f;
@@ -1128,8 +1113,6 @@ namespace TraitLocker
             if (!ReferenceEquals(_allRowHost, host))
                 return false;
             if (_allListGen != Patches.UiModExperiments.ListBuildGeneration)
-                return false;
-            if (_allShellGen != PickerShellConfig.Generation)
                 return false;
             if (_allScreenW != Screen.width || _allScreenH != Screen.height)
                 return false;
@@ -1231,7 +1214,6 @@ namespace TraitLocker
                 _allContentH = contentH;
                 _allViewH = viewH;
                 _allListGen = Patches.UiModExperiments.ListBuildGeneration;
-                _allShellGen = PickerShellConfig.Generation;
                 _allScreenW = Screen.width;
                 _allScreenH = Screen.height;
                 _allScale = SoulShopTraitPicker.GetPickerCanvasScaleFactor(host);
@@ -1346,7 +1328,6 @@ namespace TraitLocker
                 _allContentH = _townFillSr.content.rect.height;
                 _allViewH = _townFillView.rect.height;
                 _allListGen = Patches.UiModExperiments.ListBuildGeneration;
-                _allShellGen = PickerShellConfig.Generation;
                 _allScreenW = Screen.width;
                 _allScreenH = Screen.height;
                 _allScale = SoulShopTraitPicker.GetPickerCanvasScaleFactor(host);
@@ -1360,13 +1341,6 @@ namespace TraitLocker
             }
         }
 
-        /// <summary>
-        /// TL-450 alias — prior name <c>ScrollOwnerByPickIndex</c>.
-        /// </summary>
-        public static int ScrollOwnerByPickIndex(int pickIndex, string reason)
-        {
-            return ScrollOnPickIndexChange(pickIndex, reason);
-        }
 
         /// <summary>
         /// TL-382: deactivate any leftover picker Trait Entry "Selected BG" (tl376 retired).
@@ -1537,29 +1511,18 @@ namespace TraitLocker
         /// TL-404/418/419/423/434/465: TweenManager on bar.value via <see cref="Rl2TweenUtil"/>.
         /// Product = cancel-restart.
         /// TL-465: Stop via cached Tween handle; create with skipContainingStop after Cancel.
-        /// When <paramref name="quiet"/>, skip per-tween log.
         /// </summary>
-        private static int StartTweenManagerScroll(
-            ScrollRect sr, Scrollbar bar, float toValue, string reason, bool quiet = false)
+        private static int StartTweenManagerScroll(Scrollbar bar, float toValue)
         {
             if (bar == null || bar.Equals(null))
                 return 0;
             try
             {
                 float dur = ScrollEaseSeconds;
-                if (dur <= 0.0001f)
-                {
-                    CancelScrollEase();
-                    WriteBarInstant(bar, toValue);
-                    return 1;
-                }
 
-                // TL-442/465: Stop leaves live bar (handle Stop, no absFlush write).
+                // Stop leaves live bar (handle Stop, no absFlush write).
                 // skipContainingStop on create — CancelScrollEase already stopped.
                 CancelScrollEase();
-                float fromLive = bar.value;
-
-                _easeSr = sr;
                 _easeBar = bar;
                 _easeTo = toValue;
                 _easeStart = Time.unscaledTime;
@@ -1596,7 +1559,6 @@ namespace TraitLocker
             try { bar.value = Mathf.Clamp01(value); }
             finally { _allowPickerSrNorm = prev; }
             _easeActive = false;
-            _easeSr = null;
             _easeBar = null;
             _easeTween = null;
         }
@@ -1666,15 +1628,12 @@ namespace TraitLocker
             }
         }
 
-        // TL-481 TickWheelScrollbarThumbSync deleted (1.0.131 / TL-491 equals-norm allow).
-
         /// <summary>
         /// TL-450: drop tracking without Stop/runEnd — used by Tick after natural complete.
         /// </summary>
         private static void ClearScrollEaseFlagsOnly()
         {
             _easeActive = false;
-            _easeSr = null;
             _easeBar = null;
             _easeTween = null;
             _easeTo = 0f;
@@ -1700,7 +1659,6 @@ namespace TraitLocker
             }
 
             _easeActive = false;
-            _easeSr = null;
             _easeBar = null;
             _easeTween = null;
             _easeTo = 0f;
@@ -2118,7 +2076,6 @@ namespace TraitLocker
                     n++;
                 }
 
-                _pickerScrollKeyMuted = n > 0;
             }
             catch (Exception ex)
             {
@@ -2261,34 +2218,6 @@ namespace TraitLocker
             }
         }
 
-        /// <summary>TL-362: bump internal index by delta → ApplyPickSelection.</summary>
-        public static int MovePickSelection(int delta, string reason)
-        {
-            try
-            {
-                GameObject host = SoulShopTraitPicker.TryGetActiveHost();
-                if (host == null || delta == 0)
-                    return 0;
-                List<Button> enabled = CollectEnabledPickButtons(host.transform);
-                if (enabled.Count == 0)
-                {
-                    return 0;
-                }
-
-                int from = ResolvePickIndex(enabled);
-                int count = enabled.Count;
-                int next = ((from + delta) % count + count) % count;
-
-                int applied = ApplyPickSelection(next, reason ?? "movePick");
-                return applied;
-            }
-            catch (Exception ex)
-            {
-                Plugin.Log?.LogWarning(
-                    $"{LogTag} movePick FAIL ex={ex.GetType().Name}:{ex.Message}");
-                return 0;
-            }
-        }
 
         /// <summary>
         /// Ensure a UnityEngine.UI.Button exists on the PICK GO (required for EventSystem).

@@ -206,6 +206,8 @@ namespace TraitLocker.Patches
                 if (selected == null)
                     return;
                 TraitSlot slot = TraitShopCatalog.SlotOf(selected);
+                if (!TraitShopCatalog.HasOwnedGate(slot))
+                    return;
                 PaintBox(__instance, slot);
             }
             catch (Exception ex)
@@ -214,7 +216,7 @@ namespace TraitLocker.Patches
             }
         }
 
-        private static SoulShopOmniUIEntry FindSelectedCustomEntry(SoulShopOmniUIDescriptionBoxEntry box)
+        internal static SoulShopOmniUIEntry FindSelectedCustomEntry(SoulShopOmniUIDescriptionBoxEntry box)
         {
             SoulShopOmniUIWindowController window =
                 box.GetComponentInParent<SoulShopOmniUIWindowController>();
@@ -307,7 +309,7 @@ namespace TraitLocker.Patches
                 img.sprite = sprite;
         }
 
-        private static object ReadField(object target, string name)
+        internal static object ReadField(object target, string name)
         {
             if (target == null)
                 return null;
@@ -320,6 +322,76 @@ namespace TraitLocker.Patches
                 t = t.BaseType;
             }
             return null;
+        }
+    }
+
+    /// <summary>
+    /// Locked custom rows use DisplayNullDescriptionBox. Clones share the gate
+    /// SoulShopType, so while that gate upgrade is still locked vanilla writes
+    /// the purchase-count line onto the description box. Restore the blank null
+    /// description for those custom rows. Once the gate is available to purchase,
+    /// vanilla already leaves that panel blank — do not change it.
+    /// </summary>
+    [HarmonyPatch(typeof(SoulShopOmniUIDescriptionBoxEntry), "DisplayNullDescriptionBox")]
+    public static class TraitShopNullDescriptionPatch
+    {
+        static void Postfix(SoulShopOmniUIDescriptionBoxEntry __instance)
+        {
+            if (__instance == null)
+                return;
+            try
+            {
+                SoulShopOmniUIEntry selected = TraitShopDescriptionPatch.FindSelectedCustomEntry(__instance);
+                if (selected == null)
+                    return;
+                TraitSlot slot = TraitShopCatalog.SlotOf(selected);
+                if (TraitShopCatalog.HasOwnedGate(slot))
+                    return;
+                if (!GateUpgradeStillLocked(slot))
+                    return;
+                BlankPurchaseCountDescription(__instance);
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log?.LogWarning($"[DESC] locked custom null panel failed: {ex.Message}");
+            }
+        }
+
+        private static bool GateUpgradeStillLocked(TraitSlot slot)
+        {
+            if (slot != TraitSlot.One && slot != TraitSlot.Two)
+                return false;
+            ModeSaveData mode = SaveManager.ModeSaveData;
+            if (mode == null)
+                return false;
+            SoulShopData data = SoulShopLibrary.GetSoulShopData(TraitShopCatalog.GateType(slot));
+            if (data == null)
+                return false;
+            return mode.GetTotalSoulShopObjOwnedLevel() < data.UnlockLevel;
+        }
+
+        private static void BlankPurchaseCountDescription(SoulShopOmniUIDescriptionBoxEntry box)
+        {
+            object descType = TraitShopDescriptionPatch.ReadField(box, "m_descriptionType");
+            string typeName = descType != null ? descType.ToString() : string.Empty;
+            if (typeName.IndexOf("Title", StringComparison.OrdinalIgnoreCase) >= 0)
+                return;
+            if (typeName.IndexOf("Stats", StringComparison.OrdinalIgnoreCase) >= 0)
+                return;
+
+            TMPro.TMP_Text titleText = TraitShopDescriptionPatch.ReadField(box, "m_titleText") as TMPro.TMP_Text;
+            if (titleText != null)
+                titleText.text = string.Empty;
+            TMPro.TMP_Text text1 = TraitShopDescriptionPatch.ReadField(box, "m_text1") as TMPro.TMP_Text;
+            if (text1 != null)
+                text1.text = string.Empty;
+            TMPro.TMP_Text text2 = TraitShopDescriptionPatch.ReadField(box, "m_text2") as TMPro.TMP_Text;
+            if (text2 != null)
+                text2.text = string.Empty;
+
+            object iconGo = TraitShopDescriptionPatch.ReadField(box, "m_iconGO");
+            if (iconGo is UnityEngine.GameObject go)
+                go.SetActive(false);
         }
     }
 }

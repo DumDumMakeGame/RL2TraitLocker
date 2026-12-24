@@ -5,12 +5,10 @@
     <RootNamespace>TraitLocker</RootNamespace>
     <AssemblyName>TraitLocker</AssemblyName>
     <Product>TraitLocker</Product>
-    <Version>1.0.174</Version>
+    <Version>1.0.176</Version>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
-    <!--
-      1.0.174 make picker description gold text bold.
-    -->
+    <!-- Custom Soul Shop trait slots and independent-Canvas trait picker. -->
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <RepoRoot>$(MSBuildThisFileDirectory)..</RepoRoot>
     <RL2Dir Condition="'$(RL2Dir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Rogue Legacy 2</RL2Dir>
@@ -40,12 +38,12 @@
     <Compile Include="SoulShopOverlaySession.cs" />
     <Compile Include="QuietAccess.cs" />
     <Compile Include="PickerInputNav.cs" />
+    <Compile Include="UnityUiUtil.cs" />
     <Compile Include="WindowManagerLookup.cs" />
     <Compile Include="WindowManagerDummy.cs" />
     <Compile Include="Patches\SoulShopCatalogPatches.cs" />
     <Compile Include="Patches\SoulShopUiInjectPatches.cs" />
     <Compile Include="Patches\SoulShopChoosePatches.cs" />
-    <Compile Include="Patches\SoulShopToggleUtil.cs" />
     <Compile Include="Patches\SoulShopLockedTitlePatches.cs" />
     <Compile Include="Patches\SoulShopEntryChromePatches.cs" />
     <Compile Include="Patches\LineageHeirTraitLockPatches.cs" />

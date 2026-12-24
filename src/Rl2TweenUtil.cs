@@ -6,14 +6,9 @@ using UnityEngine;
 namespace TraitLocker
 {
     /// <summary>
-    /// Shared RL2 <c>TweenManager.TweenTo_UnscaledTime</c> reflection helper
-    /// (TL-404/409/410/419/434/465). Prefer <c>Ease.Quad.EaseInOut</c> bound as real
-    /// <c>EaseDelegate</c> via <c>Delegate.CreateDelegate(easeDelegateType, mi)</c>
-    /// — not <c>Func&lt;,,,,,&gt;</c> (121.2 miss). Instant fallback is caller's job
-    /// when this returns false; see <see cref="LastMissReason"/>.
-    /// TL-465: cache TweenManager/ease/stop reflection; stop via returned Tween handle
-    /// (<c>StopTweenWithConditionChecks</c>) like native <c>m_scrollTween</c>; skip
-    /// second Stop on create when caller just stopped. Stop never writes bar.
+    /// Shared RL2 TweenManager.TweenTo_UnscaledTime reflection helper.
+    /// Bind Ease.Quad.EaseInOut as a real EaseDelegate. Instant fallback is the caller's job
+    /// when this returns false. Stop never writes the bar.
     /// </summary>
     internal static class Rl2TweenUtil
     {

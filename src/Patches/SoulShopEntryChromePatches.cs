@@ -21,123 +21,32 @@ namespace TraitLocker.Patches
         private static Sprite _cachedSilverFrame;
         private static Sprite _cachedGoldFrame;
         private static bool _frameSpritesResolved;
+        private static PropertyInfo _isButtonActiveProp;
+        private static MethodInfo _setIsButtonActive;
+        private static bool _isButtonActiveResolved;
+        private static FieldInfo _buttonArrayField;
+        private static bool _buttonArrayResolved;
+        private static readonly Dictionary<Type, PropertyInfo> SoulShopTypeProps =
+            new Dictionary<Type, PropertyInfo>();
+        private static readonly Dictionary<Type, FieldInfo> SoulShopTypeFields =
+            new Dictionary<Type, FieldInfo>();
+        private static readonly Dictionary<Type, PropertyInfo> ParentEntryProps =
+            new Dictionary<Type, PropertyInfo>();
+        private static readonly Dictionary<Type, FieldInfo> ParentEntryFields =
+            new Dictionary<Type, FieldInfo>();
 
-        /// <summary>
-        /// Exact pre-buy chrome path: hide ChooseClass/Spell cluster + buttons + Toggle
-        /// (Title + Buy remain). For trait picker overlay rows cloned from Preferential
-        /// Treatment (110) — does not require custom SoulShopType / purchased state.
-        /// </summary>
-        public static bool HideMiddleChooseCluster(SoulShopOmniUIEntry entry, string reason)
-        {
-            if (entry == null)
-                return false;
 
-            try
-            {
-                List<OmniUIButton> chooses = CollectChooseButtons(entry);
-                SoulShopOmniUIToggleButton toggle = ReadToggle(entry);
-                Transform cluster = FindChooseClusterRoot(entry, chooses);
 
-                HideToggleCompletely(toggle);
 
-                bool hidSomething = false;
 
-                if (cluster != null && cluster.gameObject != null)
-                {
-                    SetGoActive(cluster.gameObject, false);
-                    CollapseLayout(cluster);
-                    BlankTmpsUnder(cluster);
-                    hidSomething = !cluster.gameObject.activeSelf;
-                }
-
-                for (int i = 0; i < chooses.Count; i++)
-                {
-                    OmniUIButton choose = chooses[i];
-                    if (choose == null)
-                        continue;
-                    SetControlVisible(choose, false);
-                    CollapseLayout(choose.transform);
-                    BlankTmpsUnder(choose.transform);
-                    hidSomething = true;
-                }
-
-                return hidSomething;
-            }
-            catch (Exception ex)
-            {
-                Plugin.Log?.LogWarning($"[CHROME] HideMiddleChooseCluster failed: {ex.Message}");
-                return false;
-            }
-        }
-
-        private static void CollapseLayout(Transform t)
-        {
-            if (t == null || t.gameObject == null)
-                return;
-            try
-            {
-                LayoutElement le = t.GetComponent<LayoutElement>();
-                if (le == null)
-                    le = t.gameObject.AddComponent<LayoutElement>();
-                le.ignoreLayout = true;
-                le.minWidth = 0f;
-                le.preferredWidth = 0f;
-                le.flexibleWidth = 0f;
-                le.minHeight = 0f;
-                le.preferredHeight = 0f;
-            }
-            catch
-            {
-                /* optional */
-            }
-        }
-
-        private static void BlankTmpsUnder(Transform root)
-        {
-            if (root == null)
-                return;
-            try
-            {
-                TMPro.TMP_Text[] tmps = root.GetComponentsInChildren<TMPro.TMP_Text>(true);
-                for (int i = 0; i < tmps.Length; i++)
-                {
-                    if (tmps[i] != null)
-                        tmps[i].text = string.Empty;
-                }
-            }
-            catch
-            {
-                /* TMP optional */
-            }
-        }
-
-        private static string BuildTransformPath(Transform t)
-        {
-            if (t == null)
-                return "(null)";
-            var parts = new List<string>();
-            Transform cur = t;
-            int guard = 0;
-            while (cur != null && guard++ < 20)
-            {
-                parts.Add(cur.name);
-                cur = cur.parent;
-            }
-
-            parts.Reverse();
-            return string.Join("/", parts.ToArray());
-        }
-
-        public static void ApplyChrome(SoulShopOmniUIEntry entry, string reason)
+        public static void ApplyChrome(SoulShopOmniUIEntry entry, string reason, bool nameOnly)
         {
             if (entry == null || !TraitShopCatalog.IsCustomEntry(entry))
                 return;
 
             try
             {
-                // TL-425: choose-focus / confirm-close → name-only (no SetActive /
-                // IsButtonActive / ForceInteractable). Full chrome = purchase/open (+ nav-watch).
-                if (IsNameOnlyChromeReason(reason))
+                if (nameOnly)
                 {
                     ApplyChosenNameOnly(entry, reason);
                     return;
@@ -204,45 +113,6 @@ namespace TraitLocker.Patches
             }
         }
 
-        /// <summary>
-        /// TL-425: reasons that must not re-hold Buy / toggle SetActive (choose-focus.OnSelect,
-        /// picker confirm close). Full ApplyChrome reserved for purchase/open (+ nav-watch).
-        /// TL-439: while post-close OnDeselect hold settle is pending, Choose/Entry UpdateState
-        /// is also name-only (avoids ForceInteractable churn that drops Buy/SELECT highlight).
-        /// </summary>
-        public static bool IsNameOnlyChromeReason(string reason)
-        {
-            if (string.IsNullOrEmpty(reason))
-                return false;
-            if (reason.IndexOf("choose-focus", StringComparison.OrdinalIgnoreCase) >= 0)
-                return true;
-            if (reason.IndexOf("picker.pick", StringComparison.OrdinalIgnoreCase) >= 0)
-                return true;
-            if (reason.IndexOf("picker.Close.pick", StringComparison.OrdinalIgnoreCase) >= 0)
-                return true;
-            // Confirm-close refresh uses reason "picker." + "pick" → "picker.pick".
-            if (string.Equals(reason, "picker.pick", StringComparison.OrdinalIgnoreCase))
-                return true;
-            // TL-518/F-6: Esc close chrome same as pick (name-only while settle/hold).
-            if (reason.IndexOf("picker.esc", StringComparison.OrdinalIgnoreCase) >= 0)
-                return true;
-            if (reason.IndexOf("picker.Close.esc", StringComparison.OrdinalIgnoreCase) >= 0)
-                return true;
-            if (string.Equals(reason, "esc", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(reason, "picker.esc", StringComparison.OrdinalIgnoreCase))
-                return true;
-            if (reason.IndexOf("confirmName", StringComparison.OrdinalIgnoreCase) >= 0)
-                return true;
-            // TL-439/518: post-close UpdateState settle while hold still covering Buy highlight;
-            // also any picker.* refresh while settle pending.
-            if (SoulShopConfirmSteal.IsHoldSettlePending
-                && (reason.IndexOf("Choose.UpdateState", StringComparison.OrdinalIgnoreCase) >= 0
-                    || reason.IndexOf("Entry.UpdateState", StringComparison.OrdinalIgnoreCase) >= 0
-                    || reason.IndexOf("BuyButton.UpdateState", StringComparison.OrdinalIgnoreCase) >= 0
-                    || reason.IndexOf("picker.", StringComparison.OrdinalIgnoreCase) >= 0))
-                return true;
-            return false;
-        }
 
         /// <summary>
         /// TL-425: paint chosen trait/icon name only — no SetActive / IsButtonActive /
@@ -430,7 +300,7 @@ namespace TraitLocker.Patches
                     if (!DetectArrowsVisible(chooses, cluster) && SelectLabelOk(entry))
                         continue;
 
-                    ApplyChrome(entry, "nav-watch");
+                    ApplyChrome(entry, "nav-watch", false);
                 }
                 catch
                 {
@@ -439,14 +309,25 @@ namespace TraitLocker.Patches
             }
         }
 
-        public static void ApplyChromeFromButton(Component button, string reason)
+        public static void ApplyChromeFromButton(Component button, string reason, bool nameOnly)
         {
             if (button == null)
                 return;
             SoulShopOmniUIEntry entry = button as SoulShopOmniUIEntry
                 ?? button.GetComponentInParent<SoulShopOmniUIEntry>();
             if (entry != null)
-                ApplyChrome(entry, reason);
+                ApplyChrome(entry, reason, nameOnly);
+        }
+
+        public static void HandleToggleUpdateState(SoulShopOmniUIToggleButton toggle)
+        {
+            if (toggle == null)
+                return;
+            SoulShopOmniUIEntry parent = toggle.ParentEntry
+                ?? toggle.GetComponentInParent<SoulShopOmniUIEntry>();
+            if (parent == null || !TraitShopCatalog.IsCustomEntry(parent))
+                return;
+            ApplyChrome(parent, "Toggle.UpdateState", false);
         }
 
         public static string GetSelectedNameOnly(TraitSlot slot)
@@ -892,12 +773,18 @@ namespace TraitLocker.Patches
                 return;
             try
             {
-                PropertyInfo activeProp = AccessTools.Property(typeof(OmniUIButton), "IsButtonActive");
-                if (activeProp != null && activeProp.CanWrite)
-                    activeProp.SetValue(button, value, null);
+                if (!_isButtonActiveResolved)
+                {
+                    _isButtonActiveProp = AccessTools.Property(typeof(OmniUIButton), "IsButtonActive");
+                    if (_isButtonActiveProp == null || !_isButtonActiveProp.CanWrite)
+                        _setIsButtonActive = AccessTools.Method(
+                            typeof(OmniUIButton), "set_IsButtonActive", new[] { typeof(bool) });
+                    _isButtonActiveResolved = true;
+                }
+                if (_isButtonActiveProp != null && _isButtonActiveProp.CanWrite)
+                    _isButtonActiveProp.SetValue(button, value, null);
                 else
-                    AccessTools.Method(typeof(OmniUIButton), "set_IsButtonActive", new[] { typeof(bool) })
-                        ?.Invoke(button, new object[] { value });
+                    _setIsButtonActive?.Invoke(button, new object[] { value });
             }
             catch
             {
@@ -940,8 +827,13 @@ namespace TraitLocker.Patches
                 return;
             try
             {
-                FieldInfo arrField = AccessTools.Field(typeof(BaseOmniUIEntry), "m_buttonArray")
-                    ?? AccessTools.Field(entry.GetType(), "m_buttonArray");
+                if (!_buttonArrayResolved)
+                {
+                    _buttonArrayField = AccessTools.Field(typeof(BaseOmniUIEntry), "m_buttonArray")
+                        ?? AccessTools.Field(entry.GetType(), "m_buttonArray");
+                    _buttonArrayResolved = true;
+                }
+                FieldInfo arrField = _buttonArrayField;
                 if (arrField == null)
                     return;
                 OmniUIButton[] arr = arrField.GetValue(entry) as OmniUIButton[];
@@ -973,20 +865,29 @@ namespace TraitLocker.Patches
             try
             {
                 Type type = target.GetType();
-                PropertyInfo prop = type.GetProperty("SoulShopType",
-                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                PropertyInfo prop;
+                if (!SoulShopTypeProps.TryGetValue(type, out prop))
+                {
+                    prop = type.GetProperty("SoulShopType",
+                        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                    SoulShopTypeProps[type] = prop;
+                }
                 if (prop != null && prop.PropertyType == typeof(SoulShopType) && prop.CanWrite)
                     prop.SetValue(target, shopType, null);
 
-                FieldInfo field = null;
-                Type walk = type;
-                while (walk != null && walk != typeof(object) && field == null)
+                FieldInfo field;
+                if (!SoulShopTypeFields.TryGetValue(type, out field))
                 {
-                    field = walk.GetField("m_soulShopType",
-                            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
-                        ?? walk.GetField("<SoulShopType>k__BackingField",
-                            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
-                    walk = walk.BaseType;
+                    Type walk = type;
+                    while (walk != null && walk != typeof(object) && field == null)
+                    {
+                        field = walk.GetField("m_soulShopType",
+                                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
+                            ?? walk.GetField("<SoulShopType>k__BackingField",
+                                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+                        walk = walk.BaseType;
+                    }
+                    SoulShopTypeFields[type] = field;
                 }
 
                 if (field != null && field.FieldType == typeof(SoulShopType))
@@ -1003,23 +904,33 @@ namespace TraitLocker.Patches
             try
             {
                 Type type = target.GetType();
-                PropertyInfo prop = type.GetProperty("ParentEntry",
-                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                PropertyInfo prop;
+                if (!ParentEntryProps.TryGetValue(type, out prop))
+                {
+                    prop = type.GetProperty("ParentEntry",
+                        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                    ParentEntryProps[type] = prop;
+                }
                 if (prop != null && prop.CanWrite && prop.PropertyType.IsInstanceOfType(entry))
                 {
                     prop.SetValue(target, entry, null);
                     return;
                 }
 
-                FieldInfo field = null;
-                Type walk = type;
-                while (walk != null && walk != typeof(object) && field == null)
+                FieldInfo field;
+                if (!ParentEntryFields.TryGetValue(type, out field))
                 {
-                    field = walk.GetField("m_parentEntry",
-                            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
-                        ?? walk.GetField("<ParentEntry>k__BackingField",
-                            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
-                    walk = walk.BaseType;
+                    Type walk = type;
+                    field = null;
+                    while (walk != null && walk != typeof(object) && field == null)
+                    {
+                        field = walk.GetField("m_parentEntry",
+                                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
+                            ?? walk.GetField("<ParentEntry>k__BackingField",
+                                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+                        walk = walk.BaseType;
+                    }
+                    ParentEntryFields[type] = field;
                 }
 
                 if (field != null && field.FieldType.IsInstanceOfType(entry))

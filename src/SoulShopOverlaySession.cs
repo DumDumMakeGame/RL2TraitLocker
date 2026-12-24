@@ -5,8 +5,8 @@ using UnityEngine;
 namespace TraitLocker
 {
     /// <summary>
-    /// TL-515/517/572/573: single phase owner for picker overlay vs Soul Shop inert/restore.
-    /// Shop restore is a 0.4s timer from close start, plus Esc key-release. No settle frames.
+    /// Phase owner for picker overlay versus Soul Shop inert and restore.
+    /// Shop restore is a 0.4s timer from close start, plus Esc key-release.
     /// Never open-generic Harmony. Tag [SHOPSESSION].
     /// </summary>
     internal static class SoulShopOverlaySession

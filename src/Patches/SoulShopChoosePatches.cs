@@ -8,7 +8,7 @@ namespace TraitLocker.Patches
 {
     /// <summary>
     /// 1.0.8 — selection wiring only on ChooseClass/Spell (cycle traits/icons).
-    /// Equip enable/disable is owned by ToggleButton via SoulShopToggleUtil — NOT choose confirm.
+    /// Equip enable/disable is owned by ToggleButton, not choose confirm.
     /// Title / Description / StatsTitle come from SoulShopLibrary SLOT (no entry display overrides).
     /// </summary>
     internal static class ChooseButtonUtil
@@ -145,36 +145,7 @@ namespace TraitLocker.Patches
                 Plugin.Log?.LogWarning($"No TMP_Text found to set choose label on {button.GetType().Name}");
         }
 
-        public static void RefreshButton(Component button)
-        {
-            if (button == null)
-                return;
 
-            TraitSlot slot = ResolveSlot(button);
-            if (slot == TraitSlot.None)
-                return;
-
-            ApplySelectionLabel(button, BuildLabel(slot));
-        }
-
-        /// <summary>
-        /// Resolve custom shop type from the button, its backing field, or ParentEntry.
-        /// Cloned PT/EA buttons sometimes keep type 110/120 on the control while the entry is 10000+.
-        /// </summary>
-        public static SoulShopType ResolveShopType(object button)
-        {
-            if (button == null)
-                return SoulShopType.None;
-
-            // 1.0.23: Enchantress/Blacksmith OmniUI controls have no SoulShopType —
-            // AccessTools.Property/Field misses flooded LogOutput (b7f2) and slowed probes.
-            if (IsForeignShopOmniControl(button))
-                return SoulShopType.None;
-
-            SoulShopType direct = ReadSoulShopType(button);
-            SoulShopType parentType = ReadParentEntryShopType(button);
-            return direct != SoulShopType.None ? direct : parentType;
-        }
 
         /// <summary>
         /// True for Enchantress/Blacksmith OmniUI buttons/entries — never SoulShopType owners.
@@ -200,67 +171,7 @@ namespace TraitLocker.Patches
                 || fn.IndexOf("Blacksmith", StringComparison.Ordinal) >= 0;
         }
 
-        public static SoulShopType ReadSoulShopType(object button)
-        {
-            if (button == null)
-                return SoulShopType.None;
-            if (IsForeignShopOmniControl(button))
-                return SoulShopType.None;
-            try
-            {
-                // TL-426: QuietAccess — no AccessTools.Field inheritance crawl spam.
-                PropertyInfo prop = QuietAccess.Property(button.GetType(), "SoulShopType");
-                if (prop != null && prop.PropertyType == typeof(SoulShopType))
-                    return (SoulShopType)prop.GetValue(button, null);
 
-                FieldInfo field = QuietAccess.Field(button.GetType(), "SoulShopType")
-                    ?? QuietAccess.Field(button.GetType(), "m_soulShopType")
-                    ?? QuietAccess.Field(button.GetType(), "<SoulShopType>k__BackingField");
-                if (field != null && field.FieldType == typeof(SoulShopType))
-                    return (SoulShopType)field.GetValue(button);
-            }
-            catch
-            {
-                // ignore
-            }
-
-            return SoulShopType.None;
-        }
-
-        public static SoulShopType ReadParentEntryShopType(object button)
-        {
-            if (IsForeignShopOmniControl(button))
-                return SoulShopType.None;
-            try
-            {
-                PropertyInfo parentProp = QuietAccess.Property(button.GetType(), "ParentEntry");
-                object parent = parentProp?.GetValue(button, null);
-                if (parent == null)
-                {
-                    FieldInfo parentField = QuietAccess.Field(button.GetType(), "ParentEntry")
-                        ?? QuietAccess.Field(button.GetType(), "m_parentEntry")
-                        ?? QuietAccess.Field(button.GetType(), "<ParentEntry>k__BackingField");
-                    parent = parentField?.GetValue(button);
-                }
-
-                if (parent == null)
-                    return SoulShopType.None;
-
-                PropertyInfo typeProp = QuietAccess.Property(parent.GetType(), "SoulShopType");
-                if (typeProp != null && typeProp.PropertyType == typeof(SoulShopType))
-                    return (SoulShopType)typeProp.GetValue(parent, null);
-
-                FieldInfo typeField = QuietAccess.Field(parent.GetType(), "m_soulShopType");
-                if (typeField != null && typeField.FieldType == typeof(SoulShopType))
-                    return (SoulShopType)typeField.GetValue(parent);
-            }
-            catch
-            {
-                // ignore
-            }
-
-            return SoulShopType.None;
-        }
 
         public static bool HandleConfirm(Component button)
         {
@@ -338,7 +249,8 @@ namespace TraitLocker.Patches
             {
                 SoulShopOmniUIEntry entry = button.GetComponentInParent<SoulShopOmniUIEntry>();
                 if (entry != null)
-                    SoulShopEntryChromeUtil.ApplyChrome(entry, "Choose.UpdateState");
+                    SoulShopEntryChromeUtil.ApplyChrome(
+                        entry, "Choose.UpdateState", SoulShopConfirmSteal.IsHoldSettlePending);
                 else if (TraitShopCatalog.HasOwnedGate(slot))
                 {
                     var omni = button as OmniUIButton;
@@ -359,34 +271,7 @@ namespace TraitLocker.Patches
                 return;
         }
 
-        private static void InvokeUpdateState(Component button)
-        {
-            MethodInfo method = AccessTools.Method(button.GetType(), "UpdateState");
-            method?.Invoke(button, null);
-        }
 
-        private static void InvokeParentEntryUpdate(Component button)
-        {
-            try
-            {
-                PropertyInfo parentProp = AccessTools.Property(button.GetType(), "ParentEntry");
-                object parent = parentProp?.GetValue(button, null);
-                if (parent == null)
-                {
-                    FieldInfo parentField = AccessTools.Field(button.GetType(), "ParentEntry")
-                        ?? AccessTools.Field(button.GetType(), "m_parentEntry")
-                        ?? AccessTools.Field(button.GetType(), "<ParentEntry>k__BackingField");
-                    parent = parentField?.GetValue(button);
-                }
-
-                MethodInfo update = parent != null ? AccessTools.Method(parent.GetType(), "UpdateState") : null;
-                update?.Invoke(parent, null);
-            }
-            catch
-            {
-                // ignore
-            }
-        }
 
         public static int ReadHorizontalDelta()
         {
@@ -434,31 +319,31 @@ namespace TraitLocker.Patches
             return 0;
         }
 
+        private static MethodInfo _rwGetAxis;
+        private static MethodInfo _rwGetButton;
+        private static object _rwAxisPlayer;
+
         private static int TryReadRewiredHorizontal()
         {
-            // Common pattern: ReInput.players.GetPlayer(0).GetAxis("Horizontal" / UIHorizontal)
-            Type reInput = AccessTools.TypeByName("Rewired.ReInput");
-            if (reInput == null)
-                return 0;
-
-            PropertyInfo playersProp = AccessTools.Property(reInput, "players");
-            object players = playersProp?.GetValue(null, null);
-            if (players == null)
-                return 0;
-
-            MethodInfo getPlayer = AccessTools.Method(players.GetType(), "GetPlayer", new[] { typeof(int) });
-            object player = getPlayer?.Invoke(players, new object[] { 0 });
+            object player = PickerInputNav.TryGetRewiredPlayer();
             if (player == null)
                 return 0;
 
-            MethodInfo getAxis = AccessTools.Method(player.GetType(), "GetAxis", new[] { typeof(string) });
-            if (getAxis == null)
+            if (!ReferenceEquals(_rwAxisPlayer, player))
+            {
+                Type pt = player.GetType();
+                _rwGetAxis = AccessTools.Method(pt, "GetAxis", new[] { typeof(string) });
+                _rwGetButton = AccessTools.Method(pt, "GetButton", new[] { typeof(string) });
+                _rwAxisPlayer = player;
+            }
+
+            if (_rwGetAxis == null)
                 return 0;
 
             string[] axisNames = { "UIHorizontal", "Horizontal", "Move Horizontal", "MenuHorizontal" };
             for (int i = 0; i < axisNames.Length; i++)
             {
-                object result = getAxis.Invoke(player, new object[] { axisNames[i] });
+                object result = _rwGetAxis.Invoke(player, new object[] { axisNames[i] });
                 if (result is float axis)
                 {
                     if (axis > 0.5f)
@@ -468,21 +353,20 @@ namespace TraitLocker.Patches
                 }
             }
 
-            MethodInfo getButton = AccessTools.Method(player.GetType(), "GetButton", new[] { typeof(string) });
-            if (getButton != null)
+            if (_rwGetButton != null)
             {
                 string[] right = { "UIRight", "Right", "MenuRight" };
                 string[] left = { "UILeft", "Left", "MenuLeft" };
                 for (int i = 0; i < right.Length; i++)
                 {
-                    object pressed = getButton.Invoke(player, new object[] { right[i] });
+                    object pressed = _rwGetButton.Invoke(player, new object[] { right[i] });
                     if (pressed is bool b && b)
                         return 1;
                 }
 
                 for (int i = 0; i < left.Length; i++)
                 {
-                    object pressed = getButton.Invoke(player, new object[] { left[i] });
+                    object pressed = _rwGetButton.Invoke(player, new object[] { left[i] });
                     if (pressed is bool b && b)
                         return -1;
                 }
@@ -505,7 +389,8 @@ namespace TraitLocker.Patches
 
             try
             {
-                SoulShopEntryChromeUtil.ApplyChrome(__instance, "Entry.UpdateState");
+                SoulShopEntryChromeUtil.ApplyChrome(
+                    __instance, "Entry.UpdateState", SoulShopConfirmSteal.IsHoldSettlePending);
             }
             catch (Exception ex)
             {
@@ -580,7 +465,7 @@ namespace TraitLocker.Patches
                     return;
 
                 string reason = "focus." + (__originalMethod != null ? __originalMethod.Name : "unknown");
-                SoulShopEntryChromeUtil.ApplyChrome(entry, reason);
+                SoulShopEntryChromeUtil.ApplyChrome(entry, reason, false);
                 // One-shot discovery that this focus method exists (nav path probe).
                 // 1.0.83: [BTN] focus-hook dump removed.
             }
@@ -664,7 +549,7 @@ namespace TraitLocker.Patches
                 string method = __originalMethod != null ? __originalMethod.Name : "unknown";
                 string reason = "choose-focus." + method;
                 // TL-425: OnSelect → name-only (ApplyChrome gates choose-focus); no Buy re-hold.
-                SoulShopEntryChromeUtil.ApplyChromeFromButton(button, reason);
+                SoulShopEntryChromeUtil.ApplyChromeFromButton(button, reason, true);
             }
             catch (Exception ex)
             {
@@ -834,7 +719,7 @@ namespace TraitLocker.Patches
 
         static void Postfix(SoulShopOmniUIToggleButton __instance)
         {
-            SoulShopToggleUtil.HandleUpdateStatePostfix(__instance);
+            SoulShopEntryChromeUtil.HandleToggleUpdateState(__instance);
         }
     }
 
@@ -944,7 +829,8 @@ namespace TraitLocker.Patches
                 SoulShopOmniUIEntry entry = __instance.ParentEntry
                     ?? __instance.GetComponentInParent<SoulShopOmniUIEntry>();
                 if (entry != null && TraitShopCatalog.IsCustomEntry(entry))
-                    SoulShopEntryChromeUtil.ApplyChrome(entry, "BuyButton.UpdateState");
+                    SoulShopEntryChromeUtil.ApplyChrome(
+                        entry, "BuyButton.UpdateState", SoulShopConfirmSteal.IsHoldSettlePending);
             }
             catch (Exception ex)
             {

@@ -576,17 +576,7 @@ namespace TraitLocker
 
         private static Transform FindChildByName(Transform root, string name)
         {
-            if (root == null || string.IsNullOrEmpty(name))
-                return null;
-            if (string.Equals(root.name, name, StringComparison.Ordinal))
-                return root;
-            Transform[] all = root.GetComponentsInChildren<Transform>(true);
-            for (int i = 0; i < all.Length; i++)
-            {
-                if (all[i] != null && string.Equals(all[i].name, name, StringComparison.Ordinal))
-                    return all[i];
-            }
-            return null;
+            return UnityUiUtil.FindNamed(root, name);
         }
 
         private static Transform FindDirectOrNestedNamed(Transform parent, string name)
@@ -689,18 +679,5 @@ namespace TraitLocker
             }
         }
 
-        private static string BuildPath(Transform t)
-        {
-            if (t == null)
-                return "(null)";
-            var sb = new StringBuilder();
-            for (Transform p = t; p != null; p = p.parent)
-            {
-                if (sb.Length > 0)
-                    sb.Insert(0, '/');
-                sb.Insert(0, p.name ?? "?");
-            }
-            return sb.ToString();
-        }
     }
 }

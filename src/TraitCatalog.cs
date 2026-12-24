@@ -50,20 +50,6 @@ namespace TraitLocker
             return TraitPickerCatalog.GetPickerOptions();
         }
 
-        public static TraitType Cycle(TraitType current, int delta)
-        {
-            EnsureBuilt();
-            if (_traits.Count == 0)
-                return TraitType.None;
-
-            int idx = _traits.IndexOf(current);
-            if (idx < 0)
-                idx = 0;
-            idx = (idx + delta) % _traits.Count;
-            if (idx < 0)
-                idx += _traits.Count;
-            return _traits[idx];
-        }
 
         public static string GetDisplayName(TraitType trait)
         {
@@ -319,11 +305,10 @@ namespace TraitLocker
         }
 
         /// <summary>
-        /// 1.0.174: picker description. Append gold text when the rounded gold percent is not 0.
+        /// Append gold text when the rounded gold percent is not 0.
         /// Three leading spaces stay outside the bold tags. Wrap `(`, the gold mark, then ` +XX%)`
-        /// in `<b>` and `</b>`. No color tags.
-        /// The gold mark is the Coin_Icon tag when TextGlyphLibrary returns one; otherwise `Gold`.
-        /// An empty description still gets the gold text. None leaves the text unchanged.
+        /// in bold tags. The gold mark is Coin_Icon when available, otherwise Gold.
+        /// None leaves the text unchanged.
         /// </summary>
         internal static string FormatPickerDescription(string sanitizedDesc, TraitType trait)
         {

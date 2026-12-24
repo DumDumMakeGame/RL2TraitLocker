@@ -110,27 +110,7 @@ namespace TraitLocker
             SetTraitTwoOption(TraitPickerOption.ForRandom());
         }
 
-        public static void Save(ConfigFile config)
-        {
-            if (_traitOne == null || _traitTwo == null)
-                return;
 
-            _traitOne.Value = EncodeSlot(TraitOneKind, TraitOneChosen);
-            _traitTwo.Value = EncodeSlot(TraitTwoKind, TraitTwoChosen);
-            (config ?? _config)?.Save();
-        }
-
-        /// <summary>
-        /// Legacy concrete setter — Kind=Trait when trait≠None, else Kind=None.
-        /// Prefer <see cref="SetTraitOneOption"/> from the picker so Random is preserved.
-        /// </summary>
-        public static void SetTraitOne(TraitType trait)
-        {
-            if (trait == TraitType.None)
-                SetTraitOneOption(TraitPickerOption.ForNone());
-            else
-                SetTraitOneOption(TraitPickerOption.ForTrait(trait));
-        }
 
         /// <summary>
         /// Legacy concrete setter — Kind=Trait when trait≠None, else Kind=None.

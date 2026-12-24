@@ -12,15 +12,7 @@ using UnityEngine.UI;
 namespace TraitLocker
 {
     /// <summary>
-    /// 1.0.120 (+ TL-318/328/339/350/357/359/364/372/373/379/385/390/391): Harmony-prefix Soul
-    /// Shop OmniUI OnSelect / OnConfirm / OnDeselect + WM + concrete/closed-instance SoulShop
-    /// vertical + SelectedEntryIndex mover + Esc → no-op while steal armed. TL-390: stash Buy/
-    /// SELECT (not Entry) before mute/WMDUMMY; restore on Disarm. TL-391: keep Selected via
-    /// OnDeselect hold — visualPin (TL-384/FB-013) retired. TL-385 keepers. TL-372 Prefix mute
-    /// only. TL-373 shared DisarmStealAndRestoreShop. TL-379 OnClose swallow.
-    /// TL-500: post-Esc-close Cancel swallow through Disarm + one frame (same-press Esc).
-    /// TL-509: Rewired Window_Cancel suppress while armed/active/postCloseEsc (TL-508 retired).
-    /// TL-512: Prefix-block closed OnCancelInputHandler / OnCancelButtonJustPressed (event path).
+    /// Harmony Prefix mute for Soul Shop confirm, selection, vertical, and Esc while the picker is open.
     /// Never SetInputIsEnabled(false). Never BaseOmniUI lifecycle Harmony. Tag [SHOPSTEAL].
     /// </summary>
     internal static class SoulShopConfirmSteal
@@ -78,11 +70,6 @@ namespace TraitLocker
         private static readonly List<float> _stashShopSrNormPos = new List<float>(4);
         private static bool _stashedShopScrollRect;
 
-        // TL-346: SoulShopOmniUI_Window OmniUI Behaviour.enabled mute (not SetActive).
-        private static readonly List<Behaviour> _stashWindowBehaviours = new List<Behaviour>(8);
-        private static readonly List<bool> _stashWindowBehaviourEnabled = new List<bool>(8);
-        private static bool _windowBehaviourMuted;
-
         public static bool IsStealArmed => _stealArmed;
 
         /// <summary>
@@ -98,12 +85,6 @@ namespace TraitLocker
         public static bool IsWindowCancelSuppressed =>
             (_stealArmed || SoulShopTraitPicker.IsActive || _postCloseEscSwallow)
             && !_cancelSuppressBypass;
-
-        /// <summary>
-        /// TL-346: true while SoulShop window OmniUI Behaviour(s) are enabled=false.
-        /// Close-swallow uses this to ignore OnDisable→Close without closing the picker.
-        /// </summary>
-        public static bool IsWindowBehaviourMuted => _windowBehaviourMuted;
 
         /// <summary>
         /// TL-500: arm when picker Close reason is Esc (not PICK/Enter). Steal Prefix still
@@ -295,7 +276,6 @@ namespace TraitLocker
             }
 
             _installed = n > 0;
-            // TL-628: leftover install count boot log removed. Harmony line keeps steal=.
             return n;
         }
 
@@ -307,7 +287,7 @@ namespace TraitLocker
         {
             try
             {
-                ParkSelectedEntryIndex(reason ?? "preMute", softOnly: true);
+                ParkSelectedEntryIndex(reason ?? "preMute");
                 int esStash = StashShopEventSystemSelection(reason ?? "preMute");
                 PreferBuySelectableInStash(reason ?? "preMute");
                 if (_stashedShopEsSelected
@@ -372,7 +352,7 @@ namespace TraitLocker
                 // TL-372: stash SelectedEntryIndex only — do NOT write −1 (keeps selected-button visual).
                 // Prefix mute still blocks movers; Tick freezes to stashed idx. Never clearSel.
                 // TL-390: prefer early StashShopBuyBeforeMute; keep/upgrade stash here if missing.
-                ParkSelectedEntryIndex(reason, softOnly: true);
+                ParkSelectedEntryIndex(reason);
 
                 // TL-385/390: keep pre-mute Buy stash; else stash now (Buy, not Entry).
                 StashShopEventSystemSelection(reason);
@@ -558,14 +538,12 @@ namespace TraitLocker
         {
             try
             {
-                if (!_stealArmed && !_stashedSelectedEntryIndex && !_windowBehaviourMuted
+                if (!_stealArmed && !_stashedSelectedEntryIndex
                     && !_stashedShopBarNav && !_stashedShopScrollRect && !_stashedShopEsSelected)
                 {
                     return;
                 }
 
-                // TL-346: restore window Behaviour.enabled before entryIdx / scroll restore.
-                int restoredWin = RestoreSoulShopWindowBehaviours(reason);
                 int restoredIdx = RestoreSelectedEntryIndex(reason);
                 int restoredBars = RestoreShopScrollbarNavigation(reason);
                 int restoredSr = RestoreShopScrollRects(reason);
@@ -578,11 +556,8 @@ namespace TraitLocker
                 _stashedSelectedEntryIndex = false;
                 _stashedShopBarNav = false;
                 _stashedShopScrollRect = false;
-                _windowBehaviourMuted = false;
                 _stashShopBars.Clear();
                 _stashShopBarNavModes.Clear();
-                _stashWindowBehaviours.Clear();
-                _stashWindowBehaviourEnabled.Clear();
                 ClearShopScrollRectStash();
                 // Keep ES stash + hold for DisarmStealAndRestoreShop restore attempt.
                 Plugin.Log?.LogWarning(
@@ -650,7 +625,6 @@ namespace TraitLocker
                     }
                 }
 
-                // TL-391: visualPin tick retired — OnDeselect hold keeps Selected.
             }
             catch
             {
@@ -658,102 +632,7 @@ namespace TraitLocker
             }
         }
 
-        /// <summary>
-        /// TL-346: set OmniUI Behaviour(s) on live SoulShopOmniUI_Window to enabled=false.
-        /// NOT GameObject.SetActive — shop stays visually visible (dim still applies).
-        /// Logs type name, before/after enabled, path. Never Harmony BaseOmniUI Open/OnOpen/Close.
-        /// </summary>
-        private static int MuteSoulShopWindowBehaviours(string reason)
-        {
-            int n = 0;
-            try
-            {
-                SoulShopOmniUIWindowController ctrl = FindLiveSoulShopController();
-                if (ctrl == null || ctrl.gameObject == null)
-                {
-                    return 0;
-                }
 
-                GameObject winGo = ctrl.gameObject;
-                string path = BuildPath(winGo.transform);
-                if (!_windowBehaviourMuted)
-                {
-                    _stashWindowBehaviours.Clear();
-                    _stashWindowBehaviourEnabled.Clear();
-                }
-
-                // All OmniUI-ish Behaviours on the window GO (incl. WindowController).
-                MonoBehaviour[] mbs = winGo.GetComponents<MonoBehaviour>();
-                for (int i = 0; i < mbs.Length; i++)
-                {
-                    MonoBehaviour mb = mbs[i];
-                    if (mb == null || mb.Equals(null))
-                        continue;
-                    Behaviour b = mb as Behaviour;
-                    if (b == null)
-                        continue;
-                    string tn = b.GetType().Name ?? "";
-                    bool isOmniWindow =
-                        tn.IndexOf("OmniUI", StringComparison.OrdinalIgnoreCase) >= 0
-                        || tn.IndexOf("SoulShop", StringComparison.OrdinalIgnoreCase) >= 0
-                        || ReferenceEquals(b, ctrl);
-                    if (!isOmniWindow)
-                        continue;
-
-                    bool before = b.enabled;
-                    if (!_windowBehaviourMuted)
-                    {
-                        _stashWindowBehaviours.Add(b);
-                        _stashWindowBehaviourEnabled.Add(before);
-                    }
-                    // Behaviour.enabled only — never SetActive.
-                    b.enabled = false;
-                    n++;
-                }
-
-                _windowBehaviourMuted = _stashWindowBehaviours.Count > 0;
-            }
-            catch (Exception ex)
-            {
-                Plugin.Log?.LogWarning(
-                    $"{LogTag} windowBehMute FAIL ex={ex.GetType().Name}:{ex.Message}");
-            }
-            return n;
-        }
-
-        private static int RestoreSoulShopWindowBehaviours(string reason)
-        {
-            if (!_windowBehaviourMuted && _stashWindowBehaviours.Count == 0)
-                return 0;
-            int n = 0;
-            try
-            {
-                for (int i = 0; i < _stashWindowBehaviours.Count; i++)
-                {
-                    Behaviour b = _stashWindowBehaviours[i];
-                    if (b == null || b.Equals(null))
-                        continue;
-                    bool want = _stashWindowBehaviourEnabled[i];
-                    bool before = b.enabled;
-                    b.enabled = want;
-                    n++;
-                    string tn = b.GetType().Name ?? "?";
-                    string path = b.transform != null ? BuildPath(b.transform) : "?";
-                }
-            }
-            catch (Exception ex)
-            {
-                Plugin.Log?.LogWarning(
-                    $"{LogTag} windowBehRestore FAIL ex={ex.GetType().Name}:{ex.Message}");
-            }
-            finally
-            {
-                _stashWindowBehaviours.Clear();
-                _stashWindowBehaviourEnabled.Clear();
-                _windowBehaviourMuted = false;
-            }
-            return n;
-        }
 
         /// <summary>TL-328: set live Soul Shop Scrollbar.navigation = None (stash prior).</summary>
         private static int MuteShopScrollbarNavigation(string reason)
@@ -1300,7 +1179,6 @@ namespace TraitLocker
                 }
 
                 CacheRewiredPlayer0();
-                // TL-628: leftover Window_Cancel patch count boot log removed.
             }
             catch (Exception ex)
             {
@@ -1363,7 +1241,6 @@ namespace TraitLocker
                                 typeof(SoulShopConfirmSteal),
                                 nameof(Prefix_BlockSoulShopCancelHandler)));
                         n++;
-                        // TL-628: leftover method dump boot log removed.
                     }
                     catch (Exception ex)
                     {
@@ -1373,7 +1250,6 @@ namespace TraitLocker
                     }
                 }
 
-                // TL-628: leftover cancel-handler success boot log removed.
                 // skip/FAIL warnings stay.
             }
             catch (Exception ex)
@@ -1832,14 +1708,6 @@ namespace TraitLocker
             return null;
         }
 
-        private static bool IsClosedConstructedType(Type type)
-        {
-            if (type == null)
-                return false;
-            if (IsOpenGenericDeclaringType(type))
-                return false;
-            return type.IsGenericType && !type.ContainsGenericParameters;
-        }
 
         /// <summary>
         /// TL-357/364: refuse open-generic type definitions / unbound generics only.
@@ -1949,11 +1817,9 @@ namespace TraitLocker
         }
 
         /// <summary>
-        /// TL-372: stash SelectedEntryIndex for restore. softOnly (product path) never writes
-        /// −1 — keeps selected-button visual while Prefix mute blocks movers. Hard-park (−1)
-        /// retained only for softOnly=false callers (none in 1.0.117 product path).
+        /// Stash SelectedEntryIndex for restore. Never writes −1, so the selected-button visual stays while Prefix mute blocks movers.
         /// </summary>
-        private static int ParkSelectedEntryIndex(string reason, bool softOnly = false)
+        private static int ParkSelectedEntryIndex(string reason)
         {
             try
             {
@@ -1982,18 +1848,6 @@ namespace TraitLocker
                     _stashedSelectedEntryIndex = true;
                 }
 
-                if (softOnly)
-                {
-                    return 1;
-                }
-
-                // Legacy hard-park path (not used by ArmSteal in 1.0.117).
-                if (curInt < 0 && _stashSelectedEntryIndex < 0)
-                {
-                    return 1;
-                }
-
-                WriteMember(member, ctrl, -1);
                 return 1;
             }
             catch (Exception ex)
@@ -2240,33 +2094,6 @@ namespace TraitLocker
             }
         }
 
-        private static int ClearShopEventSelection(string reason)
-        {
-            try
-            {
-                EventSystem es = EventSystem.current;
-                if (es == null)
-                    return 0;
-                GameObject sel = es.currentSelectedGameObject;
-                if (sel == null)
-                    return 0;
-                Transform wc = FindSoulShopWindowCanvas();
-                bool underShop = wc != null && sel.transform != null &&
-                                 sel.transform.IsChildOf(wc);
-                if (!underShop && !SoulShopTraitPicker.IsPickerHost(sel.transform))
-                {
-                    // Still clear — OmniUI may hold selection outside WC.
-                }
-                if (SoulShopTraitPicker.IsPickerHost(sel.transform))
-                    return 0;
-                es.SetSelectedGameObject(null);
-                return 1;
-            }
-            catch
-            {
-                return 0;
-            }
-        }
 
         /// <summary>
         /// Fallback only: first PICK Button under picker host.
@@ -2521,8 +2348,6 @@ namespace TraitLocker
             return false;
         }
 
-        // TL-391/FB-013: PinShopSelectedVisuals / visualPin tick RETIRED in 1.0.120.
-
         private static bool IsUnderLiveSoulShop(Transform t)
         {
             if (t == null)
@@ -2751,31 +2576,8 @@ namespace TraitLocker
 
         private static Transform FindNamed(Transform root, string name)
         {
-            if (root == null || string.IsNullOrEmpty(name))
-                return null;
-            if (string.Equals(root.name, name, StringComparison.Ordinal))
-                return root;
-            Transform[] all = root.GetComponentsInChildren<Transform>(true);
-            for (int i = 0; i < all.Length; i++)
-            {
-                if (all[i] != null && string.Equals(all[i].name, name, StringComparison.Ordinal))
-                    return all[i];
-            }
-            return null;
+            return UnityUiUtil.FindNamed(root, name);
         }
 
-        private static string BuildPath(Transform t)
-        {
-            if (t == null)
-                return "(null)";
-            var sb = new System.Text.StringBuilder();
-            for (Transform p = t; p != null; p = p.parent)
-            {
-                if (sb.Length > 0)
-                    sb.Insert(0, '/');
-                sb.Insert(0, p.name ?? "?");
-            }
-            return sb.ToString();
-        }
     }
 }
