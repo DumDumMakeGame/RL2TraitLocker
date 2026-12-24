@@ -5,7 +5,7 @@
     <RootNamespace>TraitLocker</RootNamespace>
     <AssemblyName>TraitLocker</AssemblyName>
     <Product>TraitLocker</Product>
-    <Version>1.0.176</Version>
+    <Version>1.0.0</Version>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <!-- Custom Soul Shop trait slots and independent-Canvas trait picker. -->
